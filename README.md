@@ -6,7 +6,7 @@ It combines a browser-based OpenLayers map client, PHP application and API servi
 
 ## Key capabilities
 
-- Interactive maps built with OpenLayers
+- Interactive maps built on Open Source technologies
 - Configurable base maps, overlays, map views, menus, and plugins
 - Public and internal deployment realms
 - Disk-backed and database-backed application resources
