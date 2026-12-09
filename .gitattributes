@@ -14,3 +14,12 @@
 *.woff2 binary
 *.ttf binary
 *.eot binary
+*.webp binary
+*.bmp binary
+*.tif binary
+*.tiff binary
+*.mp4 binary
+*.mp3 binary
+*.gz binary
+*.7z binary
+*.woff3 binary
