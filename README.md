@@ -1,6 +1,4 @@
-$$
-\textcolor{#003366}{\textsf{OpenMap}}\textcolor{#FCBA19}{\textsf{BC}}
-$$
+# $\textcolor{#003366}{\mathbf{\mathsf{OpenMap}}}\textcolor{#FCBA19}{\mathbf{\mathsf{BC}}}$
 
 OpenMapBC (OMBC) is a configurable web mapping platform for quickly deploying spatial data applications across multiple audiences and environments.
 
