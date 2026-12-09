@@ -1,5 +1,9 @@
 # OpenMapBC
 
+<p align="center">
+  <img src="doc/OpenMapBC-logo.png" alt="British Columbia and OpenMapBC logo" width="700">
+</p>
+
 OpenMapBC (OMBC) is a configurable web mapping platform for quickly deploying spatial data applications across multiple audiences and environments.
 
 It combines a browser-based OpenLayers map client, PHP application and API services, and a SQL Server database. One shared codebase supports many independently configured applications, including public and internal deployments, while an administration dashboard manages applications, configuration resources, users, notifications, proxies, and usage data.
