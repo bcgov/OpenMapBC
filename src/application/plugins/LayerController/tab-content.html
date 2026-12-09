@@ -1,0 +1,564 @@
+<style>
+	.layer-switcher {
+		margin-bottom: 20px;
+	}
+	.layer-switcher {
+		border-radius: 6px;
+		background: #fff;
+	}
+	.layer-switcher legend {
+		float: none;
+		font-size: 15px;
+		font-weight: bold;
+		color: #23466b;
+		margin-bottom: 0px;
+	}
+	.layer-switcher .lc-fs-content {
+		margin: 0px 6px 0px 6px;
+	}
+	/* Use the adjacent clear button instead of the browser's search cancel control. */
+	#lc-filter-input::-webkit-search-cancel-button {
+		display: none;
+	}
+	.layer-switcher .form-check {
+		font-size: 12px;
+		border-top: 1px solid #e4ebf2;
+	}
+	.layer-switcher .lc-overlay-control {
+		position: relative;
+		padding-right: 5px;
+		padding-top: 1px;
+		margin: 0px;
+	}
+	.layer-switcher .lc-overlay-control:last-child {
+		padding-bottom: 3px;
+		border-bottom: 1px solid #e4ebf2;
+	}
+	
+	/* Start override for when layer controls are in a group */
+	.lc-overlay-group-list .lc-overlay-control {
+		line-height: 1.75;
+	}
+	.lc-overlay-group-list .lc-overlay-control:last-child {
+		padding-bottom: 0px;
+	}
+	/* End override for when layer controls are in a group */
+
+	.lc-fs-baselayers .lc-fs-content {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+		gap: 8px;
+		padding-top: 4px;
+	}
+	.layer-switcher .lc-baselayer-control {
+		position: relative;
+		padding: 0;
+		margin: 0;
+		min-height: 0;
+		border: 1px solid #d6e1ec;
+		border-radius: 4px;
+		overflow: hidden;
+	}
+	.layer-switcher .lc-baselayer-control:has(input:checked) {
+		border-color: #0d6efd;
+		background: #edf5ff;
+		box-shadow: 0 0 0 1px #0d6efd;
+	}
+	.layer-switcher .lc-baselayer-control:focus-within {
+		outline: 2px solid #0d6efd;
+		outline-offset: 1px;
+	}
+	.layer-switcher .lc-baselayer-control.form-check .lc-baselayer-card {
+		display: block;
+		margin: 0;
+		cursor: pointer;
+	}
+	.lc-baselayer-thumb {
+		display: block;
+		height: 64px;
+		background: #eef2f6;
+		border-bottom: 1px solid #d6e1ec;
+	}
+	.lc-baselayer-thumb img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.lc-baselayer-thumb-empty {
+		background: linear-gradient(135deg, #e8f0f7 25%, #dbe6f0 25%, #dbe6f0 50%, #e8f0f7 50%, #e8f0f7 75%, #dbe6f0 75%);
+		background-size: 16px 16px;
+	}
+	.lc-baselayer-caption {
+		display: flex;
+		align-items: flex-start;
+		gap: 5px;
+		padding: 5px 6px;
+		font-size: 12px;
+		overflow-wrap: anywhere;
+	}
+	.layer-switcher .lc-baselayer-control .lc-baselayer-radio {
+		float: none;
+		flex: none;
+		margin: 2px 0 0 0;
+	}
+	.layer-switcher .form-check .form-check-label {
+		margin-right: 60px;
+	}
+	.lc-overlay-chkbox {
+		margin-top: 4px;
+		margin-bottom: 4px;
+	}
+	.lc-layer-toolbox {
+		position: absolute;
+		top: 0px;
+		right: 2px;
+	}
+	.lc-layer-toolbox .lc-menu-icon {
+		font-size: 13px;
+		margin-right: 7px;
+		text-align: center;
+		width: 20px;
+	}
+	.lc-overlay-error-btn {
+		font-size: 10px;
+		margin-left: 2px;
+		cursor: pointer;
+		color: red;
+	}
+	.lc-overlay-working {
+		font-size: 10px;
+		margin-left: 2px;
+		animation: lc-layer-working-animation 2s infinite linear;	
+	}
+	@keyframes lc-layer-working-animation {
+		0% {
+			transform: rotate(0deg);
+		}
+		100% {
+			transform: rotate(359deg);
+		}
+	}
+	.lc-overlay-group {
+		margin-bottom: 10px;
+		position: relative;
+	}
+	.lc-overlay-group-list {
+    	padding-left: 0;
+		margin-bottom: 8px;
+		min-height: 24px;
+	}
+	.lc-overlay-group .ui-accordion-content {
+		padding: 8px 8px 0px 8px;
+		overflow: visible;
+		background: #fff;
+		border: 1px solid #d6e1ec;
+		border-top: 0;
+		border-radius: 0 0 4px 4px;
+		color: inherit;
+	}
+	.lc-overlay-group .ui-accordion-header {
+		font-size: 12px;
+		font-weight: bold;
+		color: #23466b;
+		background: #f6f6f6;
+		border: 1px solid #d6e1ec;
+		border-radius: 4px;
+		padding: 8px 8px 8px 24px;
+		margin: 0;
+	}
+	.lc-overlay-group .ui-accordion-header.ui-state-active,
+	.lc-overlay-group .ui-accordion-header.ui-state-hover {
+		border: 1px solid #d6e1ec;
+		background: #f6f6f6;
+		color: #23466b;
+	}
+	.lc-overlay-group .ui-accordion-header .ui-accordion-header-icon {
+		display: none;
+	}
+	.lc-overlay-group .ui-accordion-header::before {
+		content: '';
+		position: absolute;
+		left: 10px;
+		top: 50%;
+		margin-top: -4px;
+		border-style: solid;
+		border-width: 4px 0 4px 6px;
+		border-color: transparent transparent transparent #23466b;
+		}
+	.lc-overlay-group .ui-accordion-header.ui-state-active::before {
+		margin-top: -2px;
+		border-width: 6px 4px 0 4px;
+		border-color: #23466b transparent transparent transparent;
+	}
+	.lc-overlay-group .ui-accordion-header.ui-state-active {
+		border-bottom-left-radius: 0;
+		border-bottom-right-radius: 0;
+	}
+	.lc-overlay-group .ui-accordion-header .counter {
+		display: inline-block;
+		margin-left: 8px;
+		padding: 0 7px;
+		border-radius: 12px;
+		background: #dfe8f2;
+	}
+	.lc-modify-overlay-btn {
+		font-size: 10px;
+		cursor: pointer;
+		margin-left: 2px;
+	}
+	.lc-overlay-legend-btn {
+		font-size: 10px;
+		cursor: pointer;
+		margin-left: 2px;
+	}
+	.lc-overlay-more-btn {
+		font-size: 10px;
+		cursor: pointer;
+		margin-left: 2px;
+	}
+	.lc-overlay-btn-disabled {
+		color: #d3d3d3;
+		cursor: default;
+	}
+	.lc-baselayer-toolbox {
+		position: absolute;
+		top: 3px;
+		right: 3px;
+		padding: 0 4px;
+		border-radius: 3px;
+		background: rgba(255, 255, 255, 0.85);
+	}
+	.lc-remove-baselayer-btn {
+		font-size: 10px;
+		cursor: pointer;
+		margin-left: 2px;
+	}
+	#lc-matching-layers {
+		max-height: none;
+		overflow: visible;
+	}
+	#lc-layer-results-status {
+		font-size: 12px;
+		color: #53677c;
+		margin-bottom: 8px;
+	}
+	.lc-addable-group {
+		border: 1px solid #d6e1ec;
+		border-radius: 4px;
+		margin-bottom: 6px;
+	}
+	.lc-addable-group > summary {
+		padding: 8px;
+		background: #f6f6f6;
+		color: #23466b;
+		cursor: pointer;
+		font-size: 12px;
+		font-weight: bold;
+	}
+	.lc-addable-group-name {
+		overflow-wrap: anywhere;
+	}
+	.lc-addable-count {
+		display: inline-block;
+		margin-left: 8px;
+		padding: 0 7px;
+		border-radius: 12px;
+		background: #dfe8f2;
+	}
+	.lc-addable-group-layers {
+		padding: 6px;
+		background: #fff;
+		border-radius: 0 0 4px 4px;
+	}
+	.lc-addable-layer {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px;
+		margin-bottom: 4px;
+		border: 1px solid #e4ebf2;
+		border-radius: 4px;
+		background: #fff;
+		font-size: 12px;
+	}
+	.lc-addable-layer-text {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.lc-addable-layer small, .lc-addable-description {
+		color: #53677c;
+	}
+	.lc-addable-description {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+	.lc-add-addable-layer {
+		min-width: 70px;
+		white-space: nowrap;
+	}
+	.lc-add-addable-layer.lc-add-addable-layer-added,
+	.lc-add-addable-layer.lc-add-addable-layer-added:disabled {
+		opacity: 1;
+		background: #146c43;
+		border-color: #146c43;
+		animation: lc-added-pop 0.3s ease-out;
+	}
+	.lc-added-check {
+		display: inline-block;
+		font-weight: bold;
+		animation: lc-added-check 0.4s ease-out;
+	}
+	@keyframes lc-added-pop {
+		0% { transform: scale(1); }
+		50% { transform: scale(1.12); }
+		100% { transform: scale(1); }
+	}
+	@keyframes lc-added-check {
+		0% { transform: scale(0) rotate(-45deg); opacity: 0; }
+		100% { transform: scale(1) rotate(0); opacity: 1; }
+	}
+	.lc-addable-layer-selected {
+		margin-bottom: 0;
+		border-color: #0d6efd;
+		border-bottom-left-radius: 0;
+		border-bottom-right-radius: 0;
+		background: #f6f6f6;
+	}
+	.lc-toggle-addable-layer {
+		display: block;
+		position: relative;
+		border: 0;
+		padding: 0 0 0 16px;
+		background: transparent;
+		color: #23466b;
+		font: inherit;
+		font-weight: bold;
+		text-align: left;
+		cursor: pointer;
+	}
+	.lc-toggle-addable-layer::before {
+		content: '';
+		position: absolute;
+		left: 3px;
+		top: 0.45em;
+		width: 6px;
+		height: 6px;
+		border-style: solid;
+		border-color: #23466b;
+		border-width: 2px 2px 0 0;
+		transform: rotate(45deg);
+	}
+	.lc-toggle-addable-layer[aria-expanded="true"]::before {
+		top: 0.3em;
+		transform: rotate(135deg);
+	}
+	.lc-addable-layer-text > small,
+	.lc-addable-layer-text > .lc-addable-description {
+		display: block;
+		padding-left: 16px;
+	}
+	.lc-toggle-addable-layer:hover {
+		text-decoration: underline;
+	}
+	.lc-toggle-addable-layer:focus-visible {
+		outline: 2px solid #0d6efd;
+		outline-offset: 2px;
+	}
+	#lc-addable-layer-options {
+		margin: 0 0 4px;
+		padding: 8px 8px 2px;
+		border: 1px solid #0d6efd;
+		border-top: 0;
+		border-radius: 0 0 4px 4px;
+		background: #fff;
+	}
+	.lc-addable-section {
+		margin: 0 0 6px;
+		border: 1px solid #d6e1ec;
+		border-radius: 4px;
+		background: #f6f6f6;
+	}
+	.lc-addable-section > summary::-webkit-details-marker {
+		display: none;
+	}
+	.lc-addable-section > summary::after {
+		content: '';
+		flex: none;
+		width: 6px;
+		height: 6px;
+		margin: 0 4px;
+		border-style: solid;
+		border-color: #23466b;
+		border-width: 2px 2px 0 0;
+		transform: rotate(45deg);
+	}
+	#lc-layer-details > summary::after {
+		margin-left: auto;
+	}
+	.lc-addable-section[open] > summary::after {
+		transform: rotate(135deg);
+	}
+	.lc-section-count {
+		margin: 0 8px 0 auto;
+		padding: 0 7px;
+		border-radius: 12px;
+		background: #dfe8f2;
+		font-weight: normal;
+	}
+	.lc-addable-section > summary {
+		display: flex;
+		align-items: center;
+		list-style: none;
+		padding: 8px;
+		color: #23466b;
+		cursor: pointer;
+		font-size: 12px;
+		font-weight: bold;
+	}
+	.lc-addable-layer-options-content {
+		padding: 0 8px 8px;
+	}
+	.lc-addable-section:not([open]) > .lc-addable-layer-options-content {
+		display: none;
+	}
+	#lc-layer-style-options {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+		gap: 8px;
+	}
+	.lc-style-option {
+		border: 1px solid #d6e1ec;
+		border-radius: 4px;
+		padding: 8px;
+		font-size: 12px;
+		cursor: pointer;
+		overflow-wrap: anywhere;
+		min-width: 0;
+	}
+	.lc-style-option:has(input:checked) {
+		border-color: #0d6efd;
+		background: #edf5ff;
+	}
+	.lc-style-option:focus-within {
+		outline: 2px solid #0d6efd;
+	}
+	.lc-style-option input {
+		margin-right: 5px;
+	}
+	.lc-style-option img {
+		display: block;
+		max-width: 100%;
+		max-height: 100px;
+		object-fit: contain;
+		margin: 8px auto 0;
+	}
+	#lc-layer-details-content table {
+		width: 95%;
+		max-width: 95%;
+		margin: 0px auto 2px auto;
+		word-wrap: break-all;
+		table-layout: fixed;
+	}
+	#lc-layer-details-content table td {
+		font-size: 12px;
+		padding: 1px;
+	}
+	.lc-layer-details-content-td-label {
+		width: 65px;
+		text-align: right;
+		vertical-align: top;
+		font-weight: bold;
+	}
+	.lc-overlay-menu-btn {
+		padding: 0.1rem 0.4rem;
+	}
+</style>
+
+<fieldset class="border p-2 layer-switcher lc-fs-overlays" style="display:none;">
+	<legend class="w-auto">Layers</legend>
+	<div class="lc-fs-content" id="lc-fs-overlay-content">
+		<!-- overlay layers automatically inserted here -->
+	</div>
+</fieldset>
+<fieldset class="border p-2 layer-switcher lc-fs-baselayers" style="display:none;">
+	<legend class="w-auto">Backgrounds</legend>
+	<div class="lc-fs-content">
+		<!-- base layers automatically inserted here -->
+	</div>
+</fieldset>
+
+<!-- Add additional layers (hidden by default) -->
+<fieldset class="border p-2 layer-switcher lc-fs-layer-adder" style="display:none;">
+	<legend class="w-auto">Add layers</legend>
+	<div class="input-group input-group-sm mb-2">
+		<input id="lc-filter-input" type="search" class="form-control" placeholder="Search layers or groups..." aria-label="Search layers or groups" readonly>
+		<button id="lc-clear-filter-btn" class="btn btn-secondary" type="button" title="Clear"><span class="oi oi-x"></span></button>
+	</div>
+	<select id="lc-source-filter" class="form-select form-select-sm mb-2" aria-label="Filter by source" style="display:none;">
+		<option value="">All sources</option>
+	</select>
+	<div id="lc-layer-results-status" role="status" aria-live="polite"></div>
+	<div id="lc-addable-layers-ig" class="mb-2">
+		<div id="lc-matching-layers" aria-label="Available layers"></div>
+	</div>
+	<div id="lc-filter-input-context-menu" class="dropdown-menu dropdown-menu-sm">
+		<button id="lc-add-all-filtered-layers" class="dropdown-item" type="button">Add all filtered layers</button>
+	</div>
+	<div id="lc-addable-layer-options-host" style="display:none;">
+		<div id="lc-addable-layer-options">
+			<details id="lc-layer-styles" class="lc-addable-section" open style="display:none;">
+				<summary>Style <span class="lc-section-count"></span></summary>
+				<div class="lc-addable-layer-options-content">
+					<p class="small text-muted mb-2">Choose how this layer will be displayed on the map.</p>
+					<div id="lc-layer-style-options"></div>
+				</div>
+			</details>
+			<details id="lc-layer-details" class="lc-addable-section" style="display:none;">
+				<summary>Metadata</summary>
+				<div class="lc-addable-layer-options-content">
+					<div id="lc-layer-details-content">
+						<!-- will be populated with layer metadata when layer is selected -->
+					</div>
+				</div>
+			</details>
+		</div>
+	</div>
+</fieldset>
+
+<!-- Hidden template for base layer control -->
+<div class="form-check lc-baselayer-control lc-baselayer-template" style="display:none;">
+	<label class="form-check-label lc-baselayer-card">
+		<span class="lc-baselayer-thumb"></span>
+		<span class="lc-baselayer-caption">
+			<input type="radio" layerId="" name="lc-base-layer-options" class="form-check-input lc-baselayer-radio">
+			<span class="lc-baselayer-title"></span>
+		</span>
+	</label>
+	<div class="lc-baselayer-toolbox">
+		<span class="oi oi-x lc-remove-baselayer-btn" title="Remove Layer" style="display:none;"></span>
+	</div>
+</div>
+
+<!-- Hidden template for overlay layer control -->
+<div class="form-check lc-overlay-control lc-overlay-template" style="display:none;">
+	<input type="checkbox" class="form-check-input lc-overlay-chkbox">
+	<label class="form-check-label"></label>
+	<div class="lc-layer-toolbox">
+		<span class="oi oi-bug lc-overlay-error-btn" title="Layer has errors! Click to refresh" style="display:none;"></span>
+		<span class="oi oi-cog lc-overlay-working" title="Loading" style="display:none;"></span>
+		<span class="oi oi-pencil lc-modify-overlay-btn" title="Modify Layer Properties"></span>
+		<span class="oi oi-list lc-overlay-legend-btn" title="Toggle Legend"></span>
+		<span class="oi oi-ellipses lc-overlay-more-btn" title="More..." data-bs-toggle="dropdown"></span>
+		<div class="dropdown-menu dropdown-menu-end">
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-remove-menu-btn" type="button" style="display:none;"><span class="oi oi-x lc-menu-icon"></span>Remove</button>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-refresh-menu-btn" type="button"><span class="oi oi-loop-circular lc-menu-icon"></span>Refresh</button>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-metadata-menu-btn" type="button"><span class="oi oi-info lc-menu-icon"></span>View MetaData</button>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-download-menu-btn" type="button" style="display:none;"><span class="oi oi-data-transfer-download lc-menu-icon"></span>Download</button>
+		</div>
+	</div>	
+	<div class="lc-legend" style="display:none;"><img/></div>
+</div>

@@ -1,0 +1,78 @@
+<style>
+	.i2p-feature-table {
+		font-size: 0.70rem;
+		margin-bottom: 2px;
+	}
+	.i2p-feature-table tbody {
+		margin-left: 3px;
+		padding-right: 3px;
+		overflow-x: hidden;
+		overflow-y: auto;
+		display: block;
+	}
+	.i2p-feature-table tbody td {
+		border-style: none;
+	}
+	.i2p-feature-buttons {
+		display: table-cell;
+		white-space: nowrap;
+		vertical-align: middle;
+	}
+	.i2p-feature-title {
+		padding-left: 5px;
+		padding-right: 15px;
+		display: table-cell;
+		vertical-align: middle;
+	}
+	.i2p-feature-field-name {
+		white-space: nowrap;
+		width: 40px;
+		text-align: right;
+	}
+	#i2p-paging {
+		text-align: center;
+		font-size: 0.75rem;
+	}
+	#i2p-paging-text {
+		font-size: 0.8rem;
+		font-weight: bold;
+		margin-right: 5px;
+		margin-left: 5px;
+	}
+	.i2p-page-left:hover {
+		color: #808080;
+	}
+	.i2p-page-right:hover {
+		color: #808080;
+	}
+</style>
+
+<!-- Feature Template (Hidden) [table-striped] -->
+<table class="table table-sm i2p-feature-table">
+	<thead class="thead-dark">
+		<tr>
+			<th scope="col" colspan="2">
+				<div class="i2p-feature-buttons">
+					<button type="button" class="btn btn-secondary btn-sm Identify2PopupNavigateTo" style="display:none;">
+						<span class="oi oi-location" title="Navigate to"></span>
+					</button>
+					<button type="button" class="btn btn-secondary btn-sm Identify2PopupAddFeatureToSelect"id="Identify2PopupAddFeatureToSelect" style="display:none;">
+						<span class="oi oi-plus" title="Find Features"></span>
+					</button>
+					<button type="button" class="btn btn-secondary btn-sm Identify2PopupAddFeatureToTimelapse"id="Identify2PopupAddFeatureToTimelapse" style="display:none;">
+						<span class="oi oi-clock" title="Add webcam to timelapse"></span>
+					</button>
+					<button type="button" class="btn btn-secondary btn-sm Identify2PopupEditFeature"id="Identify2PopupEditFeature" style="display:none;width: 32px;height: 31px;">
+						<img src="application/plugins/LayerEditor/img/icons-v3/tabler--edit.svg" alt="Edit Feature" title="Edit Feature" style="position: relative;top: -2px;left: -4px;"/>
+					</button>
+				</div>
+				<div class="i2p-feature-title">
+					<!-- Feature title inserted here -->
+				</div>
+			</th>
+		</tr>
+	</thead>
+	<tbody>
+			<!-- Feature detail inserted here -->
+	</tbody>
+</table>

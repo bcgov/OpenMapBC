@@ -1,0 +1,332 @@
+<style>
+.IT-tab-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.IT-webcam-search-wrapper {
+  position: relative;
+}
+
+.IT-webcam-search-wrapper .input-group {
+  width: 100%;
+}
+
+#IT-webcam-search-results {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  background: var(--bs-white, #fff);
+  border: 1px solid var(--bs-border-color);
+  border-top: none;
+  border-radius: 0 0 6px 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: none;
+}
+
+#IT-webcam-search-results .IT-search-result-item {
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+#IT-webcam-search-results .IT-search-result-item:hover,
+#IT-webcam-search-results .IT-search-result-item.active {
+  background-color: var(--bs-primary, #0d6efd);
+  color: #fff;
+}
+
+#IT-webcam-search-results .IT-search-no-results {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--bs-secondary, #6c757d);
+}
+
+.IT-accordion-toolbox {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.IT-accordion-toolbox-group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.IT-accordion-toolbox .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+}
+
+.IT-filter-sort-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.IT-filter-sort-row-left,
+.IT-filter-sort-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#IT-selected-count {
+  font-size: 13px;
+  color: var(--bs-secondary-color, #6c757d);
+}
+
+
+.IT-dateTime-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.IT-button-group {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+#IT-year-accordion {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+#IT-year-accordion .accordion-item {
+  border: none;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+#IT-year-accordion .accordion-item:last-child {
+  border-bottom: none;
+}
+
+.IT-webcam-row {
+  padding: 8px 12px;
+}
+
+.IT-webcam-row .accordion-button::after {
+  margin-left: 10px;
+}
+
+.IT-webcam-thumb {
+  width: 70px;
+  height: 40px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: 0 0 auto;
+  margin-right: 10px;
+}
+
+.IT-webcam-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.IT-webcam-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+}
+
+.IT-webcam-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.IT-webcam-status {
+  font-size: 12px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.IT-webcam-status-online {
+  color: #2e7d32;
+  padding-right: 10px;
+}
+
+.IT-webcam-status-stale {
+  color: #c62828;
+  padding-right: 10px;
+}
+
+.IT-dot-online {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34a853;
+  display: inline-block;
+}
+
+.IT-dot-stale {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d93025;
+  display: inline-block;
+}
+
+.IT-image-controls {
+  display: grid;
+  margin-bottom: 2px;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px;
+  border: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color) !important;
+  grid-auto-flow: row;
+  justify-items: center;
+}
+
+.control-group-3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 4px 0 0 0;
+  width: 100%;
+  flex-direction: column;
+}
+
+.control-group-3 .it-scrub-bar {
+  flex: 1;
+}
+
+.control-group-3 .it-scrub-label {
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--bs-secondary, #6c757d);
+  min-width: 50px;
+  text-align: right;
+}
+
+
+@media (max-width: 575px) {
+  .IT-filter-sort-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .IT-filter-sort-row-left,
+  .IT-filter-sort-row-right {
+    justify-content: space-between;
+  }
+
+  .IT-webcam-thumb {
+    width: 60px;
+    height: 36px;
+  }
+}
+</style>
+<div class="IT-tab-container">
+
+  <!-- Search -->
+  <div class="IT-webcam-search-wrapper">
+    <div class="input-group input-group-sm">
+      <span class="input-group-text"><span class="oi oi-magnifying-glass"></span></span>
+      <input type="text" id="IT-webcam-search" class="form-control" placeholder="Search webcams..." autocomplete="off">
+      <button id="IT-webcam-search-clear" class="btn btn-outline-secondary" type="button" title="Clear search"><span class="oi oi-x"></span></button>
+    </div>
+    <div id="IT-webcam-search-results"></div>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="IT-accordion-toolbox">
+    <div class="IT-accordion-toolbox-group">
+      <button id="IT-select-all-btn" type="button" class="btn btn-primary btn-sm" title="Select All" aria-label="Select All">
+        <span class="oi oi-check"></span> Select All
+      </button>
+      <button id="IT-clear-selection-btn" type="button" class="btn btn-outline-secondary btn-sm" title="Clear Selection" aria-label="Clear Selection">
+        <span class="oi oi-x"></span> Clear Selection
+      </button>
+    </div>
+
+    <div class="IT-accordion-toolbox-group">
+      <button id="IT-remove-selected-btn" type="button" class="btn btn-warning btn-sm" title="Remove Selected" aria-label="Remove Selected">
+        <span class="oi oi-trash"></span> Remove Selected
+      </button>
+      <button id="IT-remove-all-btn" type="button" class="btn btn-danger btn-sm" title="Remove All" aria-label="Remove All">
+        <span class="oi oi-trash"></span> Remove All
+      </button>
+    </div>
+
+    <div class="IT-accordion-toolbox-group">
+      <button id="IT-download-selected-btn" type="button" class="btn btn-success btn-sm" title="Download Selected Timelapses as ZIP" aria-label="Download Selected" disabled>
+        <span class="oi oi-data-transfer-download"></span> Download Selected
+      </button>
+      <div id="IT-download-spinner" class="spinner-border spinner-border-sm text-success" role="status" style="display:none;">
+        <span class="visually-hidden">Loading...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="IT-filter-sort-row">
+    <div class="IT-filter-sort-row-left">
+      <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#IT-filter-controls-collapse" aria-expanded="false" aria-controls="IT-filter-controls-collapse">
+        <span class="oi oi-menu me-1"></span> Date Filter
+      </button>
+      <span id="IT-selected-count">0 selected</span>
+    </div>
+
+    <div class="IT-filter-sort-row-right">
+      <select id="IT-sort-select" class="form-select form-select-sm" style="width: 120px;">
+        <option value="az">Sort A-Z</option>
+        <option value="za">Sort Z-A</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Filter Controls (collapsible) -->
+  <div id="IT-filter-controls-collapse" class="collapse mb-2">
+    <div class="IT-filter-controls border rounded p-2">
+      <div class="IT-dateTime-filter">
+        <div class="IT-dateTime-start-container mb-1">
+          <label for="IT-start-datetime" class="form-label mb-0" style="font-size:12px;">Start Date &amp; Time:</label>
+          <input type="datetime-local" id="IT-start-datetime" class="form-control form-control-sm">
+        </div>
+        <div class="IT-dateTime-end-container mb-1">
+          <label for="IT-end-datetime" class="form-label mb-0" style="font-size:12px;">End Date &amp; Time:</label>
+          <input type="datetime-local" id="IT-end-datetime" class="form-control form-control-sm">
+        </div>
+      </div>
+      <div class="IT-button-group">
+        <button id="IT-apply-filter-btn" type="button" class="btn btn-primary btn-sm me-2">Apply Filter</button>
+        <button id="IT-clear-filter-btn" type="button" class="btn btn-secondary btn-sm">Reset Filter</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="alert IT-No-Image-alert-info" role="alert" style="display:none;">
+    No Images Found!
+  </div>
+
+  <div class="accordion" id="IT-year-accordion">
+  <!-- START OF ACCORDIONS -->
+  </div>
+	
+</div>
+
+

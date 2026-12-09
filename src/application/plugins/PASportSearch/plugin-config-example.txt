@@ -1,0 +1,6 @@
+{
+	name: "PASportSearch",			// Plugin Class Name - DO NOT MODIFY [required]
+	tabName: "Search",				// Tab name [required]
+	enabled: true,						// Whether plugin is enabled [required]
+	visibleLayerSearchEnabled: true,	// Enable/disable layer search in typeahead autocomplete [optional - default false]
+}

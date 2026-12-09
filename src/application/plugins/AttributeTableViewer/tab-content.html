@@ -1,0 +1,305 @@
+<style>
+
+
+.ATV-table-content {
+    background-color: #f8f9fa;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+}
+
+.ATV-horizontal-toolbar {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px;
+    border-bottom: 1px solid #ddd;
+    background-color: #fff;
+    flex: 0 0 auto;
+}
+
+#ATV-feature-table tbody tr:hover td:not(:first-child) {
+    background-color: #c5d7f2;
+}
+
+@media (max-width: 600px) {
+    .ATV-horizontal-toolbar {
+        display: flex;
+        justify-content: space-between;
+        padding: 6px;
+        border-bottom: 1px solid #ddd;
+        background-color: #fff;
+        flex: 0 0 auto;
+        flex-direction: column;
+        align-items: center;
+    }
+    .ATV-search-bar,
+    .ATV-pagination-controls {
+        width: 100%;
+        text-align-last: center;
+        justify-content: space-between;
+    }
+    .ATV-pagination-controls {
+        margin-top: 4px;
+    }
+}
+
+.ATV-pagination-controls button {
+    margin-left: 5px;
+}
+
+.ATV-content-area {
+    display: flex;
+    flex: 1 1 0%;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ATV-vertical-toolbar {
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+    border-right: 1px solid #ddd;
+    background-color: #fff;
+    flex: 0 0 auto;
+}
+
+.table-responsive {
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: auto;
+    max-height: 100%;
+    max-width: 100%;
+}
+
+#ATV-layer-list {
+    padding: 6px;
+    display: flex;
+    flex-direction: row;
+}
+
+.ATV-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.ATV-layer-list {
+    flex: 0 0 auto;
+}
+
+#ATV-search-input {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.ATV-search-bar {
+    display: flex;
+}
+
+.ATV-search-clear-btn {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+#ATV-feature-table {
+    font-size: .875rem;
+    /* 🔥 REQUIRED for ellipsis */
+    table-layout: fixed;
+    width: 100%;
+}
+
+.ATV-pagination-info {
+    font-size: .875rem;
+}
+
+.ATV-layer-button {
+    font-size: .875rem;
+}
+
+#ATV-search-input {
+    font-size: .875rem;
+}
+
+/* ============================= */
+/* 🔥 NEW: CONSISTENT ROW HEIGHT */
+/* ============================= */
+
+#ATV-feature-table th,
+#ATV-feature-table td {
+    vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    height: 45px;        /* adjust if you want taller rows */
+    max-height: 45px;
+    padding: 6px 8px;
+}
+
+/* Checkbox column */
+#ATV-feature-table th:first-child,
+#ATV-feature-table td:first-child {
+    width: 40px;
+    text-align: center;
+}
+
+/* Edit button column */
+#ATV-feature-table th:nth-child(2),
+#ATV-feature-table td:nth-child(2) {
+    width: 90px;
+    
+}
+
+/* Prevent icons/buttons from stretching rows */
+#ATV-feature-table button,
+#ATV-feature-table img {
+    vertical-align: middle;
+   
+}
+
+/* Optional: smoother hover without height shift */
+#ATV-feature-table tbody tr {
+    transition: background-color 0.1s ease-in-out;
+}
+#ATV-feature-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 5;                 /* stay above table body */
+    background-color: #ffffff; /* REQUIRED or text bleeds through */
+    box-shadow: 0 1px 0 #dee2e6;
+}
+/* ============================= */
+/* 🧠 CELL HOVER TOOLTIP         */
+/* ============================= */
+
+#ATV-feature-table td {
+    position: relative;
+   
+}
+
+/* Tooltip */
+#ATV-feature-table td[title]:hover::after {
+    content: attr(title);
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 9999;
+
+    max-width: 600px;
+    white-space: normal;
+    word-break: break-word;
+
+    background: rgba(0, 0, 0, 0.9);
+    color: #fff;
+    padding: 8px 10px;
+    border-radius: 4px;
+
+    font-size: 0.85rem;
+    line-height: 1.3;
+
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+}
+
+/* Small arrow */
+#ATV-feature-table td[title]:hover::before {
+    content: "";
+    position: absolute;
+    top: calc(100% - 6px);
+    left: 12px;
+    border-width: 6px;
+    border-style: solid;
+    border-color: transparent transparent rgba(0,0,0,0.9) transparent;
+}
+
+#ATV-show-flagged.active {
+    background-color: #007bff;
+    color: #fff;
+}
+
+@keyframes spin-icon {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.spinning {
+    animation: spin-icon 1s linear infinite;
+    display: inline-block;
+}
+
+
+</style>
+
+<div class="ATV-content">
+   
+    <div class="ATV-layer-list">
+        <ul class="list-group list-group-flush" id="ATV-layer-list">
+            <!-- Insert Layer List Here -->
+        </ul>
+    </div>
+
+    <div class="ATV-table-content">
+        <!-- Horizontal Toolbar with Pagination -->
+        <div class="ATV-horizontal-toolbar">
+			
+			<div class="ATV-search-bar">
+        		<input type="text" class="form-control" id="ATV-search-input" placeholder="Filter...">
+                <button tabindex="-1" class="btn btn-outline-secondary ATV-search-clear-btn" type="button" id="ATV-search-clear-btn" title="Clear search"><span class="oi oi-x text-danger"></span></button>
+   			</div>
+            <div class="ATV-pagination-controls">
+                <button type="button" class="btn btn-light" title="Previous Page" id="ATV-pagination-prev">
+                    <span class="oi oi-chevron-left"></span>
+                </button>
+				<span class="ATV-pagination-info" id="ATV-pagination-info">1 of 1</span>
+                <button type="button" class="btn btn-light" title="Next Page" id="ATV-pagination-next">
+                    <span class="oi oi-chevron-right"></span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Content Area: Vertical Toolbar and Table -->
+        <div class="ATV-content-area">
+            <!-- Vertical Toolbar -->
+            <div class="ATV-vertical-toolbar">
+                <button type="button" class="btn btn-light btn-med" id="ATV-attribute-refresh" style="margin-bottom: 10px;">
+                    <span class="oi oi-loop-circular"></span>
+                </button>
+                <button type="button" class="btn btn-light btn-med" title="Show Selected Records" id="ATV-show-selected" style="margin-bottom: 10px;">
+                    <span class="oi oi-task"></span>
+                </button>
+                <button type="button" class="btn btn-light btn-med" title="Show Flagged Records" id="ATV-show-flagged" style="display:none; margin-bottom: 10px;">
+                    <span class="oi oi-flag"></span>
+                </button>
+                
+                
+               <!--  <button type="button" class="btn btn-light btn-med" title="Clear Selection" id="ATV-attribute-clear" disabled>
+                    <span class="oi oi-x"></span>
+                </button> -->
+            </div>
+            <!-- Table -->
+            <div class="table-responsive">
+                <table class="table table-striped table-bordered table-hover" id="ATV-feature-table">
+                    <!-- Insert Table Here -->
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+
+
+
+
+
+
+

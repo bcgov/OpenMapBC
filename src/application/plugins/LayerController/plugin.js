@@ -1,0 +1,3440 @@
+class LayerController {
+
+	/**
+	 * Function: constructor
+	 * @param () none
+	 * @returns () nothing
+	 * Function that initializes the class
+	 */
+	constructor() {
+		this.name = "LayerController";
+		this.displayName = "Layer Controller";
+		this.wizardOption = "true";
+		this.version = 1.0;
+		this.author = "Volker Schunicht";
+		this.pcfg = getPluginConfig(this.name);
+		this.tabName = (this.pcfg.tabName) ? this.pcfg.tabName : "Layers";
+		this.tabContentFile = "application/plugins/LayerController/tab-content.html";
+		this.layerEditorContentFile = "application/plugins/LayerController/layer-editor.html"
+		this.layerDownloaderContentFile = "application/plugins/LayerController/downloader.html"
+		this.tabNav; // jQuery element
+		this.tabContent // jQuery element
+		this.searchTimer;
+		this.getCapabilitiesCache = [];
+		this.addableLayerStore = [];
+		this.selectedAddableLayerIndex = null;
+		this.maxCacheAttempts = 2;
+		this.searchForLayersIsWorking = false;
+		this.groups = new Set(); // Used to store the groups and keep track of which groups have been added to the sidebar
+		this.showLayerGrouping = false; // Used to determine if overlay layer grouping should be shown
+		this.addPlugin();
+	}
+
+	/**
+	 * Function getISOdateString
+	 * @param (d) Date
+	 * @returns (string) string version of date
+	 * Function formats date into YYYY-MM-DD 2021-10-13T18:39:08Z
+	 */
+	 getISOdateString(d) {
+		let ye = new Intl.DateTimeFormat('en', { year: 'numeric' }).format(d);
+		let mo = new Intl.DateTimeFormat('en', { month: '2-digit' }).format(d);
+		let da = new Intl.DateTimeFormat('en', { day: '2-digit' }).format(d);
+		return `${ye}-${mo}-${da}`;
+	}
+
+	getAdditionalSourceCacheKey(source) {
+		return source.cacheKey || source.url;
+	}
+
+	stripHtml(value) {
+		return $("<div></div>").html(value || "").text().trim();
+	}
+
+	getArcGISServiceInfo(item) {
+		var rawUrl = (item && item.url) ? item.url.trim() : "";
+		if (!rawUrl) return null;
+
+		var mapLayerMatch = rawUrl.match(/^(.*\/MapServer)\/(\d+)\/?$/i);
+		if (mapLayerMatch) {
+			return {
+				name: mapLayerMatch[2],
+				url: mapLayerMatch[1],
+				layerAdderType: "imageArcGISRest",
+				layerId: mapLayerMatch[2],
+				layerIds: [mapLayerMatch[2]]
+			};
+		}
+
+		if (/\/ImageServer\/?$/i.test(rawUrl)) {
+			return {
+				name: item.id || item.title,
+				url: rawUrl.replace(/\/+$/, ""),
+				layerAdderType: "imageArcGISRest",
+				layerId: null,
+				layerIds: []
+			};
+		}
+
+		var mapServiceMatch = rawUrl.match(/^(.*\/MapServer)\/?$/i);
+		if (mapServiceMatch) {
+			var mapLayerIds = [];
+			if (item.sublayers && item.sublayers.length > 0) {
+				mapLayerIds = item.sublayers.map(function(sublayer) { return String(sublayer.id); });
+			}
+			return {
+				name: item.id || item.title,
+				url: mapServiceMatch[1],
+				layerAdderType: "imageArcGISRest",
+				layerId: null,
+				layerIds: mapLayerIds
+			};
+		}
+
+		var featureLayerMatch = rawUrl.match(/^(.*\/FeatureServer)\/(\d+)\/?$/i);
+		if (featureLayerMatch) {
+			return {
+				name: featureLayerMatch[2],
+				url: featureLayerMatch[1] + "/" + featureLayerMatch[2],
+				layerAdderType: "vectorArcGISFeature",
+				layerId: featureLayerMatch[2],
+				layerIds: [featureLayerMatch[2]],
+				geometryType: (item.sublayers && item.sublayers[0]) ? item.sublayers[0].geometryType : null
+			};
+		}
+
+		var featureServiceMatch = rawUrl.match(/^(.*\/FeatureServer)\/?$/i);
+		if (featureServiceMatch && item.sublayers && item.sublayers.length > 0) {
+			var sublayerId = String(item.sublayers[0].id);
+			return {
+				name: sublayerId,
+				url: featureServiceMatch[1] + "/" + sublayerId,
+				layerAdderType: "vectorArcGISFeature",
+				layerId: sublayerId,
+				layerIds: [sublayerId],
+				geometryType: item.sublayers[0].geometryType || null
+			};
+		}
+
+		return null;
+	}
+
+	normalizeArcGISHubResult(source, item) {
+		var serviceInfo = this.getArcGISServiceInfo(item);
+		if (!serviceInfo) return null;
+
+		return {
+			Name: serviceInfo.name,
+			Title: item.title,
+			Abstract: item.snippet || this.stripHtml(item.description),
+			KeywordList: item.tags || [],
+			MetadataURL: item.url ? [{ OnlineResource: item.url }] : [],
+			sourceName: source.name,
+			sourceGrouping: source.grouping,
+			sourceUrl: serviceInfo.url,
+			sourceType: source.type,
+			withCredentials: (source.withCredentials) ? source.withCredentials : false,
+			layerAdderType: serviceInfo.layerAdderType,
+			layerType: item.type,
+			serviceUrl: item.url,
+			layerId: serviceInfo.layerId,
+			layerIds: serviceInfo.layerIds,
+			geometryType: serviceInfo.geometryType,
+			sublayers: item.sublayers || []
+		};
+	}
+
+	buildArcGISOnlineSearchParams(source, searchTerm) {
+		var params = $.extend({}, source.params || {});
+		var queryParts = [];
+
+		if (source.queryPrefix) queryParts.push(source.queryPrefix);
+		if (searchTerm) queryParts.push(searchTerm);
+
+		params.q = queryParts.join(" ");
+		if (typeof params.start === "undefined") params.start = 1;
+		if (typeof params.num === "undefined") params.num = 100;
+		if (typeof params.f === "undefined") params.f = "json";
+
+		return params;
+	}
+
+	fetchArcGISOnlineSearchResults(source, searchTerm, callback) {
+		var allMatchedLayers = [];
+		var requestPage = function(start) {
+			var requestParams = app.plugins.LayerController.buildArcGISOnlineSearchParams(source, searchTerm);
+			requestParams.start = start;
+
+			$.ajax({
+				type: "GET",
+				dataType: "json",
+				url: source.url,
+				data: requestParams,
+				timeout: 20000
+			})
+			.done(function(response) {
+				var matchedLayers = [];
+				if (response && response.results && response.results.length > 0) {
+					matchedLayers = response.results.map(function(item) {
+						return app.plugins.LayerController.normalizeArcGISHubResult(source, item);
+					}).filter(function(item) {
+						return item !== null;
+					});
+				}
+
+				$.merge(allMatchedLayers, matchedLayers);
+
+				if (response && response.nextStart && response.nextStart > 0 && response.nextStart !== -1) {
+					requestPage(response.nextStart);
+					return;
+				}
+
+				callback(allMatchedLayers);
+			})
+			.fail(function(jqXHR, textStatus) {
+				logger("ERROR", app.plugins.LayerController.name + ": Error getting ArcGIS Online search results from " + source.name + " " + textStatus);
+				callback(allMatchedLayers);
+			});
+		};
+
+		requestPage(1);
+	}
+
+	createArcGISRestOverlayLayer(selectedLayer) {
+		var params = {};
+		if (selectedLayer.layerIds && selectedLayer.layerIds.length > 0) {
+			params.layers = "show:" + selectedLayer.layerIds.join(",");
+		}
+
+		var layer = new ol.layer.Image({
+			title: selectedLayer.Title,
+			type: "overlay",
+			visible: true,
+			withCredentials: selectedLayer.withCredentials,
+			source: new ol.source.ImageArcGISRest({
+				url: selectedLayer.sourceUrl,
+				params: params,
+				ratio: 1
+			})
+		});
+
+		if (selectedLayer.MetadataURL) layer.set("metadataUrls", selectedLayer.MetadataURL);
+		return layer;
+	}
+
+	createArcGISFeatureOverlayLayer(selectedLayer) {
+		var sourceUrl = selectedLayer.sourceUrl.replace(/\/+$/, "");
+		var vectorSource = new ol.source.Vector({
+			format: new ol.format.GeoJSON(),
+			strategy: ol.loadingstrategy.bbox,
+			loader: function(extent, resolution, projection, success, failure) {
+				var projectionCode = (projection && typeof projection.getCode === "function") ? projection.getCode() : app.map.getView().getProjection().getCode();
+				var sr = parseInt(String(projectionCode).split(":")[1], 10) || 3857;
+				var vectorSourceRef = this;
+
+				vectorSourceRef.dispatchEvent("featuresloadstart");
+
+				$.ajax({
+					type: "GET",
+					url: sourceUrl + "/query",
+					dataType: "json",
+					timeout: 20000,
+					xhrFields: {
+						withCredentials: selectedLayer.withCredentials
+					},
+					data: {
+						f: "geojson",
+						where: "1=1",
+						outFields: "*",
+						returnGeometry: true,
+						outSR: sr,
+						inSR: sr,
+						geometry: extent.join(","),
+						geometryType: "esriGeometryEnvelope",
+						spatialRel: "esriSpatialRelIntersects"
+					}
+				})
+				.done(function(response) {
+					var features = vectorSourceRef.getFormat().readFeatures(response, {
+						dataProjection: projectionCode,
+						featureProjection: projectionCode
+					});
+					vectorSourceRef.clear(true);
+					vectorSourceRef.addFeatures(features);
+					vectorSourceRef.dispatchEvent("featuresloadend");
+					if (typeof success === "function") success(features);
+				})
+				.fail(function() {
+					vectorSourceRef.dispatchEvent("featuresloaderror");
+					if (typeof failure === "function") failure();
+				});
+			}
+		});
+
+		var layer = new ol.layer.Vector({
+			title: selectedLayer.Title,
+			type: "overlay",
+			visible: true,
+			withCredentials: selectedLayer.withCredentials,
+			source: vectorSource
+		});
+
+		if (selectedLayer.MetadataURL) layer.set("metadataUrls", selectedLayer.MetadataURL);
+		return layer;
+	}
+
+	createAdditionalSourceLayer(selectedLayer) {
+		if (selectedLayer.layerAdderType === "imageArcGISRest") {
+			return this.createArcGISRestOverlayLayer(selectedLayer);
+		}
+
+		if (selectedLayer.layerAdderType === "vectorArcGISFeature") {
+			return this.createArcGISFeatureOverlayLayer(selectedLayer);
+		}
+
+		var layer = new ol.layer.Image({
+			title: selectedLayer.Title,
+			type: "overlay",
+			visible: true,
+			withCredentials: selectedLayer.withCredentials,
+			source: new ol.source.ImageWMS({
+				url: selectedLayer.sourceUrl,
+				// Request CORS-enabled imagery so displayed WMS layers can also be exported.
+				crossOrigin: selectedLayer.withCredentials ? "use-credentials" : "anonymous",
+				params: {
+					LAYERS: selectedLayer.Name,
+					STYLES: selectedLayer.selectedStyle || ""
+				},
+				transition: 0
+			})
+		});
+		if (Array.isArray(selectedLayer.Style)) layer.set("availableStyles", selectedLayer.Style);
+		return layer;
+	}
+
+	getDefaultLayersStorageKey() {
+		return "lc-default-added-layers-" + app.config.name;
+	}
+
+	getLayerDescriptorIdentity(layerDescriptor) {
+		if (!layerDescriptor) return "";
+		var sourceUrl = (layerDescriptor.sourceUrl || "").toLowerCase();
+		var layerName = String(layerDescriptor.Name || layerDescriptor.layerId || layerDescriptor.Title || "").toLowerCase();
+		var adderType = (layerDescriptor.layerAdderType || "wms").toLowerCase();
+		return adderType + "|" + sourceUrl + "|" + layerName;
+	}
+
+	getPersistableLayerDescriptor(selectedLayer) {
+		if (!selectedLayer) return null;
+
+		var descriptor = {
+			Name: selectedLayer.Name,
+			Title: selectedLayer.Title,
+			sourceUrl: selectedLayer.sourceUrl,
+			withCredentials: selectedLayer.withCredentials,
+			layerAdderType: selectedLayer.layerAdderType,
+			layerId: selectedLayer.layerId,
+			layerIds: selectedLayer.layerIds,
+			geometryType: selectedLayer.geometryType,
+			sourceName: selectedLayer.sourceName,
+			layerType: selectedLayer.layerType,
+			serviceUrl: selectedLayer.serviceUrl,
+			MetadataURL: selectedLayer.MetadataURL,
+			KeywordList: selectedLayer.KeywordList,
+			Abstract: selectedLayer.Abstract
+		};
+		if (typeof selectedLayer.selectedStyle === "string") descriptor.selectedStyle = selectedLayer.selectedStyle;
+
+		if (!descriptor.Title || !descriptor.sourceUrl) return null;
+		return descriptor;
+	}
+
+	getDefaultLayerDescriptors() {
+		if (!lsIsAvailable()) return [];
+		var descriptors = lsRetrieveObject(this.getDefaultLayersStorageKey());
+		if (!Array.isArray(descriptors)) return [];
+		return descriptors;
+	}
+
+	storeDefaultLayerDescriptors(descriptors) {
+		if (!lsIsAvailable()) return;
+		lsStoreItem(this.getDefaultLayersStorageKey(), descriptors);
+	}
+
+	isDefaultLayerDescriptor(selectedLayer) {
+		var identity = this.getLayerDescriptorIdentity(selectedLayer);
+		if (!identity) return false;
+		var found = false;
+		$.each(this.getDefaultLayerDescriptors(), function(index, descriptor) {
+			if (app.plugins.LayerController.getLayerDescriptorIdentity(descriptor) === identity) {
+				found = true;
+				return false;
+			}
+		});
+		return found;
+	}
+
+	saveDefaultLayerDescriptor(selectedLayer) {
+		var descriptor = this.getPersistableLayerDescriptor(selectedLayer);
+		if (!descriptor) return;
+
+		var identity = this.getLayerDescriptorIdentity(descriptor);
+		var descriptors = this.getDefaultLayerDescriptors();
+		var exists = false;
+		$.each(descriptors, function(index, existingDescriptor) {
+			if (app.plugins.LayerController.getLayerDescriptorIdentity(existingDescriptor) === identity) {
+				exists = true;
+				return false;
+			}
+		});
+
+		if (!exists) {
+			descriptors.push(descriptor);
+			this.storeDefaultLayerDescriptors(descriptors);
+			logger("INFO", this.name + ": Saved default layer '" + descriptor.Title + "'");
+		}
+	}
+
+	layerAlreadyAddedFromDescriptor(descriptor) {
+		var identity = this.getLayerDescriptorIdentity(descriptor);
+		if (!identity) return false;
+
+		var exists = false;
+		$.each(app.map.getLayers().getArray(), function(index, layer) {
+			if (!layer || layer.get("type") !== "overlay") return;
+			var source = layer.getSource();
+			var existingDescriptor = {
+				layerAdderType: (source instanceof ol.source.ImageArcGISRest) ? "imageArcGISRest" : ((source instanceof ol.source.Vector) ? "vectorArcGISFeature" : "wms"),
+				sourceUrl: (source && source.getUrl) ? source.getUrl() : "",
+				Name: (source && source.getParams) ? source.getParams().LAYERS : (source && source.layerName ? source.layerName : layer.get("title")),
+				Title: layer.get("title")
+			};
+			if (app.plugins.LayerController.getLayerDescriptorIdentity(existingDescriptor) === identity) {
+				exists = true;
+				return false;
+			}
+		});
+		return exists;
+	}
+
+	clearDefaultLayerDescriptors() {
+		if (!lsIsAvailable()) return;
+		lsStoreItem(this.getDefaultLayersStorageKey(), []);
+		logger("INFO", this.name + ": Cleared saved default layers");
+	}
+
+	applyDefaultLayerDescriptors() {
+		var descriptors = this.getDefaultLayerDescriptors();
+		if (!descriptors.length) return;
+
+		$.each(descriptors, function(index, descriptor) {
+			if (!descriptor || !descriptor.sourceUrl || !descriptor.Title) return;
+			if (app.plugins.LayerController.layerAlreadyAddedFromDescriptor(descriptor)) return;
+
+			try {
+				var layer = app.plugins.LayerController.createAdditionalSourceLayer(descriptor);
+				if (app.plugins.LayerController.showLayerGrouping) layer.set("group", "Additional Layers");
+				registerOverlayWithOMBC(layer);
+				app.map.addLayer(layer);
+				layer.setZIndex(nextAvailableOverlayLayerZIndex());
+				app.plugins.LayerController.addOverlayLayerControl(layer, true);
+			} catch (e) {
+				logger("ERROR", app.plugins.LayerController.name + ": Failed to apply default layer '" + descriptor.Title + "' - " + e);
+			}
+		});
+	}
+
+	/**
+	 * Function: cacheGetCapabilities
+	 * @param () none
+	 * @returns () nothing
+	 * Function that caches the 
+	 */
+	cacheGetCapabilities() {
+		// Show spinner
+		var spinner = new Spinner(app.spinnerOptionsMedium).spin($("#lc-addable-layers-ig")[0]);
+
+		// Setup misc variables
+		var additionalSourceCompleteCounter = 0;
+
+		// Define aggregator function
+		var aggregator = function (source, gcJson) {
+			var cacheKey = app.plugins.LayerController.getAdditionalSourceCacheKey(source);
+			// Increment the counter
+			additionalSourceCompleteCounter++;
+
+			// Add capabilites result to runtime array
+			if (gcJson) app.plugins.LayerController.getCapabilitiesCache[cacheKey] = gcJson;
+
+			// Add timestamped result to local storage (if available)
+			if (gcJson && lsIsAvailable) lsStoreItem("lc-gc-cache-" + md5(cacheKey), { timestamp: Date.now(), data: gcJson });
+
+			// Show all of the layers and kill spinner if done
+			if (additionalSourceCompleteCounter >= app.plugins.LayerController.pcfg.additionalSources.length) {
+				app.plugins.LayerController.searchForLayers(null);
+				spinner.stop();
+			}
+		}
+
+		// Loop through the configured sources
+		$.each(app.plugins.LayerController.pcfg.additionalSources, function (index, source) {
+			var cacheKey = app.plugins.LayerController.getAdditionalSourceCacheKey(source);
+
+			// Used recent cached local storage version (if available) to populate runtime array (i.e. less than 48 hours old
+			if (lsIsAvailable) {
+				var cachedCapability = lsRetrieveObject("lc-gc-cache-" + md5(cacheKey));
+				if (cachedCapability) {
+					var cacheAge = Date.now() - cachedCapability.timestamp;
+					if (cacheAge < 1000 * 60 * 60 * 48) {
+						logger("INFO", app.plugins.LayerController.name + ": Using cached source index for " + source.name + " (" + convertDuration(cacheAge) + " old)");
+						aggregator(source, cachedCapability.data);
+					}
+				}
+			}
+
+			// Only perform the GetCapabilities request if it does not already exist
+			if (typeof app.plugins.LayerController.getCapabilitiesCache[cacheKey] === "undefined") {
+				if (source.type === "arcgis-online-search") {
+					$.ajax({
+						type: "GET",
+						dataType: "json",
+						url: source.url,
+						data: app.plugins.LayerController.buildArcGISOnlineSearchParams(source, null),
+						timeout: 20000
+					})
+					.done(function (response) {
+						var normalizedResults = [];
+						if (response && response.results && response.results.length > 0) {
+							normalizedResults = response.results.map(function(item) {
+								return app.plugins.LayerController.normalizeArcGISHubResult(source, item);
+							}).filter(function(item) {
+								return item !== null;
+							});
+						}
+						logger("INFO", app.plugins.LayerController.name + ": Retrieved live ArcGIS Online index for " + source.name);
+						aggregator(source, { sourceType: source.type, results: normalizedResults });
+					})
+					.fail(function (jqXHR, textStatus) {
+						logger("ERROR", app.plugins.LayerController.name + ": Error getting ArcGIS Online index from " + source.name + " " + textStatus);
+						aggregator(source, null);
+					});
+					return;
+				}
+
+				// Issue GetCapabilities request
+				$.ajax({
+					type: "GET",
+					data: {
+						SERVICE: "WMS",
+						VERSION: "1.3.0",
+						REQUEST: "GetCapabilities"
+					},
+					dataType: "xml",
+					url: source.url,
+					timeout: 20000,
+					xhrFields: {
+						withCredentials: (source.withCredentials) ? source.withCredentials : false
+					},
+					beforeSend: function(jqXHR, settings) {
+						// ??
+					}
+				})
+
+				// Handle success
+				.done(function (xml) {
+					var parser = new ol.format.WMSCapabilities();
+					var gcJson = parser.read(xml);
+					if (gcJson.Capability) {
+						logger("INFO", app.plugins.LayerController.name + ": Retrieved live GetCapabilities version of " + source.url);
+						aggregator(source, gcJson);
+					} else {
+						aggregator(source, null);
+					}
+				})
+
+				// Handle failure
+				.fail(function (jqXHR, textStatus) {
+					logger("ERROR", app.plugins.LayerController.name + ": Error getting GetCapabilities from " + source.url + " " + textStatus);
+					aggregator(source, null);
+				});
+			}
+		});
+	}
+
+	/**
+	 * Function: toggleLayerVisibility
+	 * @param (sting) visible (true/false)
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that toggles a layer's visibility
+	 */
+	toggleLayerVisibility(visible, layerId) {
+		var toggledLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (layer.get("type") != "base") {
+				if (ol.util.getUid(layer) == layerId) {
+					layer.setVisible(visible);
+					rememberState();
+					toggledLayer = layer;
+				}
+			}
+		});
+		app.plugins.LayerController.showLayerStatus(layerId);
+	}
+
+	/**
+	 * Function: switchBaseMap
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that switches which basemap is turned on
+	 */
+	switchBaseMap(layerId) {
+		var selectedLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (layer.get("type") == "base") {
+				if (ol.util.getUid(layer) == layerId) {
+					layer.setVisible(true);
+					selectedLayer = layer;
+				} else {
+					layer.setVisible(false);
+				}
+				rememberState();
+			}
+		});
+		if (selectedLayer) trackAnalyticsEvent(this.name, "Switch Base Map", null,null);
+	}
+
+	/**
+	 * Function: showOverlayLegend
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that shows/hides overlay legend
+	 */
+	showOverlayLegend(layerId) {
+		if ($("#lc-legend-div-" + layerId).css("display") == "none") {
+			app.plugins.LayerController.refreshOverlayLegend(layerId);
+			$("#lc-legend-div-" + layerId).show();
+		} else {
+			$("#lc-legend-div-" + layerId).hide();
+		}
+	}
+
+	/**
+	 * Render the effective styles of a dropped vector layer as legend symbols.
+	 */
+	renderUploadedLegend(layer, legend) {
+		const resolution = app.map.getView().getResolution();
+		const entries = new Map();
+		const geometryTypes = (geometry) => {
+			if (geometry.getType() === "GeometryCollection") {
+				return geometry.getGeometries().flatMap(geometryTypes);
+			}
+			const type = geometry.getType().replace(/^Multi/, "");
+			return ["Point", "LineString", "Polygon"].includes(type) ? [type] : [];
+		};
+		const fillKey = (fill) => fill ? fill.getColor() : null;
+		const strokeKey = (stroke) => stroke ? [
+			stroke.getColor(), stroke.getWidth(), stroke.getLineDash(),
+			stroke.getLineCap(), stroke.getLineJoin()
+		] : null;
+		const styleKey = (style, type) => {
+			const image = type === "Point" ? style.getImage() : null;
+			return [
+				type === "Polygon" ? fillKey(style.getFill()) : null,
+				type !== "Point" ? strokeKey(style.getStroke()) : null,
+				image ? [
+					image.getSrc ? image.getSrc() : null,
+					image.getColor ? image.getColor() : null,
+					image.getRadius ? image.getRadius() : null,
+					image.getFill ? fillKey(image.getFill()) : null,
+					image.getStroke ? strokeKey(image.getStroke()) : null,
+					image.getScale(), image.getRotation(), image.getOpacity()
+				] : null
+			];
+		};
+
+		// Feature-level KML styles take precedence over the layer's default style.
+		layer.getSource().getFeatures().forEach((feature) => {
+			const geometry = feature.getGeometry();
+			if (!geometry) return;
+			const styleFunction = feature.getStyleFunction() || layer.getStyleFunction();
+			if (!styleFunction) return;
+			const result = styleFunction(feature, resolution);
+			const styles = result ? (Array.isArray(result) ? result : [result]) : [];
+			if (!styles.length) return;
+			geometryTypes(geometry).forEach((type) => {
+				// Group matching symbols even when features use different style objects.
+				const key = JSON.stringify([type, styles.map((style) => styleKey(style, type))]);
+				if (!entries.has(key)) entries.set(key, { type: type, styles: styles });
+			});
+		});
+
+		legend.empty();
+		if (!entries.size) {
+			legend.text("No visible styles available");
+			return;
+		}
+		const counts = {};
+		const indexes = {};
+		entries.forEach((entry) => { counts[entry.type] = (counts[entry.type] || 0) + 1; });
+		entries.forEach((entry) => {
+			indexes[entry.type] = (indexes[entry.type] || 0) + 1;
+			const label = entry.type === "LineString" ? "Line" : entry.type;
+			const row = $("<div>").css({ display: "flex", alignItems: "center", gap: "6px" });
+			const canvas = document.createElement("canvas");
+			canvas.width = 40;
+			canvas.height = 28;
+			row.append(canvas).append($("<span>").text(
+				label + (counts[entry.type] > 1 ? " " + indexes[entry.type] : "")
+			));
+			legend.append(row);
+
+			const draw = () => {
+				const context = canvas.getContext("2d");
+				context.clearRect(0, 0, canvas.width, canvas.height);
+				const renderer = ol.render.toContext(context, { pixelRatio: 1 });
+				entry.styles.forEach((original) => {
+					const style = original.clone();
+					style.setText(undefined);
+					let geometry;
+					if (entry.type === "Point") {
+						const image = style.getImage();
+						if (!image || image.getImageState() !== ol.ImageState.LOADED) return;
+						const size = image.getSize();
+						const scale = image.getScaleArray();
+						const factor = size ? Math.min(1, 24 / (size[0] * Math.abs(scale[0])), 24 / (size[1] * Math.abs(scale[1]))) : 1;
+						image.setScale([scale[0] * factor, scale[1] * factor]);
+						const anchor = image.getAnchor();
+						geometry = new ol.geom.Point(size && anchor ? [
+							20 + (anchor[0] - size[0] / 2) * scale[0] * factor,
+							14 + (anchor[1] - size[1] / 2) * scale[1] * factor
+						] : [20, 14]);
+					} else if (entry.type === "LineString") {
+						geometry = new ol.geom.LineString([[4, 14], [36, 14]]);
+					} else {
+						geometry = new ol.geom.Polygon([[[5, 5], [35, 5], [35, 23], [5, 23], [5, 5]]]);
+					}
+					renderer.setStyle(style);
+					renderer.drawGeometry(geometry);
+				});
+			};
+			// Icons can still be loading when the legend is opened.
+			const images = entry.type === "Point"
+				? entry.styles.map((style) => style.getImage()).filter(Boolean) : [];
+			images.forEach((image) => {
+				if (image.getImageState() === ol.ImageState.IDLE) image.load();
+			});
+			draw();
+			Promise.all(images.map((image) => image.ready())).then(() => {
+				if (images.some((image) => image.getImageState() === ol.ImageState.ERROR)) {
+					logger("WARN", "LayerController: Unable to load an uploaded legend icon");
+				}
+				draw();
+			}).catch((error) => {
+				logger("ERROR", "LayerController: Unable to render uploaded legend - " + error.message);
+			});
+		});
+	}
+
+	/**
+	 * Function: refreshOverlayLegend
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that refreshes the overlay legend
+	 */
+	refreshOverlayLegend(layerId) {
+		// Get the referenced layer
+		var subjectLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (ol.util.getUid(layer) == layerId) {
+				subjectLayer = layer;
+			}
+		});
+
+		if (subjectLayer.dropped && subjectLayer instanceof ol.layer.Vector) {
+			this.renderUploadedLegend(subjectLayer, $("#lc-legend-div-" + layerId));
+			resetLayerStatistics(subjectLayer);
+			return;
+		}
+
+		// If the layer config has a valid "legendImageUrl" property, use it.  Otherwise, default to a GetLegendGraphic request
+		var legendUrl;
+		if (subjectLayer.get("legendImageUrl")) {
+			legendUrl = subjectLayer.get("legendImageUrl");
+		} else {
+			var layerStyle = "";
+			if (typeof subjectLayer.getSource().getParams === "function") {
+				if (subjectLayer.getSource().getParams().STYLES) layerStyle = subjectLayer.getSource().getParams().STYLES;
+				legendUrl = subjectLayer.getSource().getLegendUrl(
+					app.map.getView().getResolution(),
+					{ legend_options: "fontName:Arial;fontAntiAliasing:true;fontColor:0x000033;fontSize:7;dpi:140", style: layerStyle }
+				);
+			}
+		}
+
+		// Set the legend image source
+		if (legendUrl) {
+			$("#lc-legend-div-" + layerId + " img").attr("src", legendUrl);
+			subjectLayer.getSource().refresh();
+
+		// If no legend URL is available, check if the layer has a "wmsLegend" 
+		// property and construct a GetLegendGraphic request for it.  Assume
+		// that the layer is coming from a GeoServer source and we can steal
+		// the legend from the WMS side.
+		} else {
+			if(subjectLayer.get("wmsLegend")){
+				// Build the GetLegendGraphic request URL
+				var layerName = subjectLayer.getSource().layerName;
+				var layerNameSpace =  subjectLayer.getSource().layerNamespace;
+				var legendUrl = subjectLayer.getSource().layerUrl;
+				var params = {
+					service: "WMS",
+					request: "GetLegendGraphic",
+					scale: app.map.getView().getResolution(), // Dynamically get the scale
+					FORMAT: "image/png",
+					layer: layerNameSpace+":"+layerName // Replace with the appropriate layer name
+				};
+
+				// Make the legend request
+				$.ajax({
+					url: legendUrl,
+					type: "HEAD",
+					data: params,
+					success: function () {
+						$("#lc-legend-div-" + layerId + " img").attr("src", legendUrl + "?" + $.param(params));
+					},
+					error: function () {
+						console.error("Error accessing legend URL. Falling back to default image.");
+						$("#lc-legend-div-" + layerId + " img").attr("src", "application/img/no-legend-available.png");
+					}
+				});
+			} else {
+				$("#lc-legend-div-" + layerId + " img").attr("src", "application/img/no-legend-available.png");
+			}
+		}
+
+		// Reset layer statistics
+		resetLayerStatistics(subjectLayer);
+	}
+	
+	/**
+	 * Function: refreshLayer
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that refreshes the layer
+	 */
+	refreshLayer(layerId) {
+		// Get the referenced layer
+		var subjectLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (ol.util.getUid(layer) == layerId) {
+				subjectLayer = layer;
+			}
+		});
+
+		// Bail if preventRefresh is on
+		if (subjectLayer.get("preventRefresh")) return;
+
+		// Refresh the layer
+		if (subjectLayer.getSource() instanceof ol.source.Cluster) {
+			subjectLayer.getSource().getSource().refresh();
+		} else {
+			subjectLayer.getSource().refresh();
+		}
+	}
+
+	/**
+	 * Function: viewLayerMetadata
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that opens the layer metadata in a new browser tab
+	 */
+	viewLayerMetadata(layerId) {
+		// Get the referenced layer
+		var subjectLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (ol.util.getUid(layer) == layerId) {
+				subjectLayer = layer;
+			}
+		});
+
+		// Open each metadata record in a new browser tab
+		var content = "";
+		if (subjectLayer && subjectLayer.get("metadataUrls")) {
+			$.each(subjectLayer.get("metadataUrls"), function (i, mdUrl) {
+				content += "<a href='" + mdUrl.OnlineResource + "' target='_blank'>" + mdUrl.OnlineResource + "</a><br>";
+			});
+		}
+
+		// Report results
+		if (content == "") {
+			content = "<p class='text-center'>There is no metadata available for this layer<br></p>";
+		}
+		bootbox.dialog({
+			title: "MetaData Links",
+			message: content,
+			closeButton: true,
+			centerVertical: true
+		});
+	}
+
+	/**
+	 * Function: openModifyOverlayDialog
+	 * @param (integer) layerId (ol_uid)
+	 * @returns () nothing
+	 * Function that opens a dialog to allow user to make modifications to the layer
+	 */
+	openModifyOverlayDialog(layerId) {
+		// Get the referenced layer
+		var subjectLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (ol.util.getUid(layer) == layerId) {
+				subjectLayer = layer;
+			}
+		});
+
+		// Get layer details
+		var title = subjectLayer.get("title");
+		var opacity = subjectLayer.get("opacity");
+
+		// Load the form
+		$.ajax({
+			type: "GET",
+			url: app.plugins.LayerController.layerEditorContentFile
+		}).done(function (response) {
+			// Get the form from the response
+			var lForm = $(response);
+			var filterValueAutocompleteCache = {};
+			var maxAutocompleteValues = app.plugins.LayerController.pcfg.filterAutoPopulateMaxValues || 1000;
+			var autocompleteMinChars = app.plugins.LayerController.pcfg.filterAutoPopulateMinChars || 2;
+			var autocompleteMaxSuggestions = app.plugins.LayerController.pcfg.filterAutoPopulateMaxSuggestions || 25;
+
+			// Setup the layer opacity control
+			lForm.find("#lc-overlay-transparency").val((1 - opacity));
+
+			// Setup the WMS style picker (only when the service advertises multiple styles)
+			var availableStyles = app.plugins.LayerController.getOverlayLayerStyles(subjectLayer);
+			var initialStyle = null;
+			if (availableStyles.length > 1) {
+				var currentStyle = subjectLayer.getSource().getParams().STYLES || "";
+				var styleContainer = lForm.find("#lc-overlay-style-options");
+				app.plugins.LayerController.renderStyleOptions(styleContainer, availableStyles, "lc-overlay-style", currentStyle);
+				initialStyle = styleContainer.find("input:checked").val();
+				lForm.find("#lc-overlay-styles").show();
+			}
+
+			var collectUniqueFieldValues = function(features, fieldName) {
+				var uniqueValues = [];
+				var seen = {};
+				$.each(features, function(index, feature) {
+					var value = feature.get(fieldName);
+					if (typeof value === "undefined" || value === null || value === "") return true;
+					var asString = value.toString();
+					if (!seen[asString]) {
+						seen[asString] = true;
+						uniqueValues.push(asString);
+					}
+				});
+				uniqueValues.sort(function(a, b) {
+					return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+				});
+				if (uniqueValues.length > maxAutocompleteValues) {
+					uniqueValues = uniqueValues.slice(0, maxAutocompleteValues);
+				}
+				return uniqueValues;
+			};
+
+			var getVectorFeaturesForAutocomplete = function() {
+				var layerSource = subjectLayer.getSource();
+				var isCluster = layerSource instanceof ol.source.Cluster;
+				var rawSource = isCluster ? layerSource.getSource() : layerSource;
+				if (isCluster && !subjectLayer.get("allFeatures")) {
+					subjectLayer.set("allFeatures", rawSource.getFeatures().slice());
+				}
+				if (isCluster) {
+					return subjectLayer.get("allFeatures") || [];
+				}
+				if (rawSource && typeof rawSource.getFeatures === "function") {
+					return rawSource.getFeatures();
+				}
+				return [];
+			};
+
+			var getLayerQueryUrl = function() {
+				var source = subjectLayer.getSource();
+				if (source && source.urls) {
+					return source.getUrls()[0];
+				}
+				if (source && typeof source.getUrl === "function") {
+					return source.getUrl();
+				}
+				if (source && source.layerUrl) {
+					return source.layerUrl;
+				}
+				return null;
+			};
+
+			var getLayerQueryName = function() {
+				var source = subjectLayer.getSource();
+				if (source instanceof ol.source.ImageWMS || source instanceof ol.source.TileWMS) {
+					var layerName;
+					$.each(source.getParams(), function(parameterName, parameterValue) {
+						if (parameterName.toUpperCase() == "LAYERS") {
+							layerName = parameterValue;
+						}
+					});
+					return layerName;
+				}
+				if (source && source.layerName) {
+					return source.layerName;
+				}
+				return null;
+			};
+
+			var escapeCqlLiteral = function(value) {
+				return value.replace(/'/g, "''");
+			};
+
+			var loadRemoteTypeAheadValues = function(fieldName, term, callback) {
+				var cacheKey = fieldName + "::" + term.toLowerCase();
+				if (typeof filterValueAutocompleteCache[cacheKey] !== "undefined") {
+					callback(filterValueAutocompleteCache[cacheKey]);
+					return;
+				}
+
+				var url = getLayerQueryUrl();
+				var typeName = getLayerQueryName();
+				if (!url || !typeName) {
+					callback({ values: [], exceeded: false });
+					return;
+				}
+
+				var attrTypeMap = {};
+				if (subjectLayer.get("attributes")) {
+					$.each(subjectLayer.get("attributes"), function(index, attribute) {
+						attrTypeMap[attribute.name] = attribute.localType;
+					});
+				}
+
+				var localType = attrTypeMap[fieldName] || "string";
+				var cqlFilter;
+				if (localType === "number" || localType === "integer" || localType === "long" || localType === "short" || localType === "double" || localType === "float") {
+					if (isNaN(Number(term))) {
+						callback({ values: [], exceeded: false });
+						return;
+					}
+					cqlFilter = fieldName + " = " + Number(term);
+				} else {
+					cqlFilter = fieldName + " ilike '" + escapeCqlLiteral(term) + "%'";
+				}
+
+				var requestTimeout = (app.plugins.UberSearchLayerSearchAddOn && app.plugins.UberSearchLayerSearchAddOn.pcfg.requestTimeout)
+					? app.plugins.UberSearchLayerSearchAddOn.pcfg.requestTimeout
+					: 5000;
+
+				$.ajax({
+					type: "GET",
+					url: url,
+					timeout: requestTimeout,
+					xhrFields: {
+						withCredentials: subjectLayer.get("withCredentials")
+					},
+					data: {
+						service: "WFS",
+						version: "2.0.0",
+						request: "GetFeature",
+						typeNames: typeName,
+						outputFormat: "json",
+						count: maxAutocompleteValues,
+						propertyName: fieldName,
+						srsName: app.map.getView().getProjection().getCode(),
+						cql_filter: cqlFilter
+					}
+				})
+				.done(function(data) {
+					var values = [];
+					var seen = {};
+					var exceeded = false;
+					if (data && data.features && data.features.length > 0) {
+						$.each(data.features, function(index, feature) {
+							if (!feature.properties) return true;
+							var value = feature.properties[fieldName];
+							if (typeof value === "undefined" || value === null || value === "") return true;
+							var asString = value.toString();
+							if (!seen[asString]) {
+								seen[asString] = true;
+								values.push(asString);
+							}
+						});
+					}
+
+					if (data && typeof data.numberMatched !== "undefined" && data.numberMatched !== null && data.numberMatched !== "unknown") {
+						exceeded = Number(data.numberMatched) > maxAutocompleteValues;
+					} else if (values.length >= maxAutocompleteValues) {
+						exceeded = true;
+					}
+
+					values.sort(function(a, b) {
+						return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+					});
+					var result = { values: values, exceeded: exceeded };
+					filterValueAutocompleteCache[cacheKey] = result;
+					callback(result);
+				})
+				.fail(function() {
+					callback({ values: [], exceeded: false });
+				});
+			};
+
+			var attachFilterValueAutocomplete = function($row) {
+				var $field = $row.find(".lc-filter-field");
+				var $value = $row.find(".lc-filter-value");
+				var $hint = $row.find(".lc-filter-value-hint");
+
+				var setHint = function(message) {
+					if (!$hint.length) return;
+					if (!message) {
+						$hint.text("").hide();
+						return;
+					}
+					$hint.text(message).show();
+				};
+
+				var setAutocompleteSource = function(sourceHandler) {
+					var $modal = $row.closest(".bootbox, .modal");
+					var appendTarget = $modal.length ? $modal : "body";
+					if ($value.data("ui-autocomplete")) {
+						$value.autocomplete("destroy");
+					}
+					$value.autocomplete({
+						minLength: autocompleteMinChars,
+						delay: 200,
+						appendTo: appendTarget,
+						position: {
+							my: "left top",
+							at: "left bottom",
+							collision: "flipfit",
+							within: $modal.length ? $modal : window
+						},
+						source: sourceHandler
+					});
+
+					$value.off("autocompleteopen.layercontroller").on("autocompleteopen.layercontroller", function() {
+						if (!$value.data("ui-autocomplete")) return;
+						var $menu = $value.autocomplete("widget");
+						var modalZ = parseInt($modal.css("z-index"), 10);
+						if (!isNaN(modalZ)) {
+							$menu.css("z-index", modalZ + 2);
+						}
+
+						if ($modal.length) {
+							var modalTop = $modal.offset().top;
+							var modalBottom = modalTop + $modal.outerHeight();
+							var inputTop = $value.offset().top;
+							var inputBottom = inputTop + $value.outerHeight();
+							var availableBelow = Math.max(80, Math.floor(modalBottom - inputBottom - 12));
+							var availableAbove = Math.max(80, Math.floor(inputTop - modalTop - 12));
+							var useAbove = availableBelow < 140 && availableAbove > availableBelow;
+
+							$menu.css({
+								"max-height": (useAbove ? availableAbove : availableBelow) + "px",
+								"overflow-y": "auto",
+								"overflow-x": "hidden"
+							});
+
+							$menu.position({
+								my: useAbove ? "left bottom" : "left top",
+								at: useAbove ? "left top" : "left bottom",
+								of: $value,
+								collision: "fit",
+								within: $modal
+							});
+						}
+					});
+				};
+
+				var refreshAutocomplete = function() {
+					var fieldName = $field.val();
+					if (!fieldName) {
+						setHint("");
+						if ($value.data("ui-autocomplete")) {
+							$value.autocomplete("destroy");
+						}
+						return;
+					}
+
+					if (subjectLayer instanceof ol.layer.Vector) {
+						var values = collectUniqueFieldValues(getVectorFeaturesForAutocomplete(), fieldName);
+						setAutocompleteSource(function(request, response) {
+							var term = (request.term || "").toLowerCase();
+							if (term.length < autocompleteMinChars) {
+								setHint("");
+								response([]);
+								return;
+							}
+							var matches = values.filter(function(item) {
+								return item.toLowerCase().indexOf(term) === 0;
+							});
+							setHint("");
+							response(matches.slice(0, autocompleteMaxSuggestions));
+						});
+						return;
+					}
+
+					if (typeof subjectLayer.getSource().getFeatureInfoUrl === "function") {
+						var requestedField = fieldName;
+						setAutocompleteSource(function(request, response) {
+							var term = (request.term || "").trim();
+							if (term.length < autocompleteMinChars) {
+								setHint("");
+								response([]);
+								return;
+							}
+							loadRemoteTypeAheadValues(requestedField, term, function(result) {
+								if ($field.val() !== requestedField) return;
+								if (result.exceeded) {
+									setHint("Too many matches (max " + maxAutocompleteValues + "). Type more characters.");
+								} else {
+									setHint("");
+								}
+								response(result.values.slice(0, autocompleteMaxSuggestions));
+							});
+						});
+						return;
+					}
+
+					setHint("");
+					setAutocompleteSource(function(request, response) { response([]); });
+				};
+
+				$field.on("change", function() {
+					$value.val("");
+					refreshAutocomplete();
+				});
+
+				$value.on("focus click", function() {
+					if (!$field.val()) return;
+					refreshAutocomplete();
+				});
+
+				refreshAutocomplete();
+			};
+
+			// Setup the layer filter control (WMS only)
+			if (subjectLayer.get("attributes")) {
+				// Build available filter fields list
+				var fieldOptions = [];
+
+				$.each(subjectLayer.get("attributes"), function (index, attribute) {
+					// Define default field display name and whether to show it
+					var fieldName = attribute.name;
+					var showField = false;
+
+					// If this layer has configured fields, respect their field name transforms and visibility
+					if (subjectLayer.get("fields")) {
+						$.each(subjectLayer.get("fields"), function (index2, configuredField) {
+							if (configuredField.name == attribute.name) {
+								if (typeof configuredField.nameTransform === "function") {
+									if (configuredField.nameTransform() !== false) fieldName = configuredField.nameTransform();
+									showField = true;
+								}
+								if (configuredField.appendToField) {
+									fieldName = attribute.name;
+									showField = true;
+								}
+								// Setup the layer time filter if configured
+								if ((typeof configuredField.timeFilterStart != "undefined") && (typeof configuredField.timeFilterEnd != "undefined"))  {
+									subjectLayer.set("dateColumn",configuredField.name);
+									lForm.find("#lc-overlay-time-filter").slider({
+											range: true,
+											min: new Date(configuredField.timeFilterStart).getTime()/1000,
+											max: new Date(configuredField.timeFilterEnd).getTime()/1000,
+											values: [ subjectLayer.get("minDate") ? new Date(subjectLayer.get("minDate")).getTime()/1000 :  new Date(configuredField.timeFilterStart).getTime()/1000, subjectLayer.get("maxDate") ? new Date(subjectLayer.get("maxDate")).getTime()/1000 :  new Date(configuredField.timeFilterEnd).getTime()/1000, ],
+											slide: function( event, ui ) {
+												lForm.find("#lc-overlay-time-filter-column").text(fieldName + ": " + (new Date(ui.values[ 0 ] *1000).toDateString().substr(4, 15) ) + " to " + (new Date(ui.values[ 1 ] *1000)).toDateString().substr(4, 15) );
+												subjectLayer.set( "minDate",app.plugins.LayerController.getISOdateString(new Date(ui.values[ 0 ] *1000)) );
+												subjectLayer.set( "maxDate",app.plugins.LayerController.getISOdateString(new Date(ui.values[ 1 ] *1000)) );
+											}
+									});
+									var startDate = (subjectLayer.get("minDate")) ? new Date(subjectLayer.get("minDate")).toDateString().substr(4, 15) : new Date(configuredField.timeFilterStart).toDateString().substr(4, 15);
+									var endDate = (subjectLayer.get("maxDate")) ? new Date(subjectLayer.get("maxDate")).toDateString().substr(4, 15) : new Date(configuredField.timeFilterEnd).toDateString().substr(4, 15);
+									
+									lForm.find("#lc-overlay-time-filter-column").text(fieldName + ": " + startDate  + " to " + endDate );
+									lForm.find("#lc-overlay-time-filter").parent().show();
+								}								
+							}
+						});
+
+						// Layer has no field configuration, show field by default
+					} else {
+						showField = true;
+					}
+
+					// Hide field if its of type geometry
+					if (attribute.type.startsWith("gml:")) showField = false;
+
+					// Add the field as an option
+					if (showField) {
+						fieldOptions.push({ value: attribute.name, label: fieldName });
+					}
+
+				});
+
+				// Helper: build operator select options HTML
+				var buildOperatorOptions = function(selectedOp) {
+					var operators = [
+						{ value: "=",    label: "=" },
+						{ value: "<>",   label: "<>" },
+						{ value: ">",    label: ">" },
+						{ value: "<",    label: "<" },
+						{ value: "LIKE", label: "contains" }
+					];
+					return operators.map(function(op) {
+						return "<option value='" + op.value + "'" + (op.value === selectedOp ? " selected" : "") + ">" + op.label + "</option>";
+					}).join("");
+				};
+
+				// Helper: build field select options HTML
+				var buildFieldOptions = function(selectedField) {
+					var opts = "<option value=''></option>";
+					fieldOptions.forEach(function(f) {
+						opts += "<option value='" + f.value + "'" + (f.value === selectedField ? " selected" : "") + ">" + f.label + "</option>";
+					});
+					return opts;
+				};
+
+				// Helper: add a filter row to the UI
+				var updateFirstRowLogicVisibility = function() {
+					var $rows = lForm.find("#lc-overlay-filter-rows .lc-filter-row");
+					$rows.each(function(i) {
+						$(this).find(".lc-filter-logic").toggle(i > 0);
+					});
+				};
+
+				var updateFilterRowLabels = function() {
+					lForm.find("#lc-overlay-filter-rows .lc-filter-row").each(function(i) {
+						$(this).attr("data-label", "Filter " + (i + 1));
+					});
+				};
+
+				var addFilterRow = function(field, operator, value, logic) {
+					logic = logic || "AND";
+					var safeValue = (value || "").replace(/'/g, "&#39;").replace(/"/g, "&quot;");
+					var rowHtml =
+						"<div class='lc-filter-row'>" +
+							"<select class='lc-filter-logic form-select form-select-sm'>" +
+								"<option value='AND'" + (logic === "AND" ? " selected" : "") + ">AND</option>" +
+								"<option value='OR'"  + (logic === "OR"  ? " selected" : "") + ">OR</option>"  +
+							"</select>" +
+							"<small class='lc-field-label'>Field</small>" +
+							"<select class='lc-filter-field form-select form-select-sm'>" + buildFieldOptions(field) + "</select>" +
+							"<small class='lc-field-label'>Operator</small>" +
+							"<select class='lc-filter-operator form-select form-select-sm'>" + buildOperatorOptions(operator) + "</select>" +
+							"<small class='lc-field-label'>Value</small>" +
+							"<input class='lc-filter-value form-control form-control-sm' type='text' value=\"" + safeValue + "\">" +
+							"<small class='lc-filter-value-hint text-warning' style='display:none;'></small>" +
+							"<button class='lc-filter-row-delete btn btn-sm btn-outline-danger' type='button'><span class='oi oi-trash'></span></button>" +
+						"</div>";
+					var $row = $(rowHtml);
+					$row.find(".lc-filter-row-delete").click(function() {
+						$row.remove();
+						updateFirstRowLogicVisibility();
+					});
+					lForm.find("#lc-overlay-filter-rows").append($row);
+					attachFilterValueAutocomplete($row);
+					updateFirstRowLogicVisibility();
+				};
+
+				// Load existing filter rows, or fall back to legacy single-filter properties
+				var existingFilterRows = subjectLayer.get("filterRows");
+				if (existingFilterRows && existingFilterRows.length > 0) {
+					$.each(existingFilterRows, function(i, row) {
+						addFilterRow(row.field, row.operator, row.value, row.logic);
+					});
+				} else if (subjectLayer.get("filterField")) {
+					addFilterRow(subjectLayer.get("filterField"), subjectLayer.get("filterOperator"), subjectLayer.get("filterValue"), "AND");
+				} else {
+					addFilterRow("", "=", "", "AND");
+				}
+
+				// Wire "Add Filter" button
+				lForm.find("#lc-overlay-filter-add").click(function() {
+					addFilterRow("", "=", "", "AND");
+				});
+
+				// Wire "Clear All" button
+				lForm.find("#lc-overlay-filter-clear-all").click(function(e) {
+					e.preventDefault();
+					lForm.find("#lc-overlay-filter-rows").empty();
+					addFilterRow("", "=", "", "AND");
+				});
+
+
+				lForm.find("#lc-overlay-filter").show();
+
+			} else if (subjectLayer instanceof ol.layer.Vector) {
+				
+				// For WFS/Vector layers without a configured attributes list,
+				// derive filter fields from the loaded features' properties.
+				// Prefer the allFeatures snapshot (set when a cluster filter was first applied)
+				// so the field list is always built from the full dataset, not the filtered subset.
+				var vectorSrc = subjectLayer.getSource();
+				if (vectorSrc instanceof ol.source.Cluster) vectorSrc = vectorSrc.getSource();
+				var wfsFeatures = subjectLayer.get('allFeatures') || ((vectorSrc && typeof vectorSrc.getFeatures === "function") ? vectorSrc.getFeatures() : []);
+
+				if (wfsFeatures.length > 0) {
+					// Build field list from first feature's properties (excluding geometry)
+					var fieldOptions = [];
+					var geomName = wfsFeatures[0].getGeometryName();
+					var propKeys = Object.keys(wfsFeatures[0].getProperties()).filter(function(k) { return k !== geomName; });
+
+					$.each(propKeys, function(index, key) {
+						var fieldName = key;
+						var showField = true;
+
+						// Respect configured field name transforms/visibility if fields are configured
+						if (subjectLayer.get("fields")) {
+							showField = false;
+							$.each(subjectLayer.get("fields"), function(index2, configuredField) {
+								if (configuredField.name == key) {
+									if (typeof configuredField.nameTransform === "function") {
+										if (configuredField.nameTransform() !== false) fieldName = configuredField.nameTransform();
+									}
+									showField = true;
+								}
+							});
+						}
+
+						if (showField) {
+							fieldOptions.push({ value: key, label: fieldName });
+						}
+					});
+
+					// Helper: build operator select options HTML
+					var buildOperatorOptions = function(selectedOp) {
+						var operators = [
+							{ value: "=",    label: "=" },
+							{ value: "<>",   label: "<>" },
+							{ value: ">",    label: ">" },
+							{ value: "<",    label: "<" },
+							{ value: "LIKE", label: "contains" }
+						];
+						return operators.map(function(op) {
+							return "<option value='" + op.value + "'" + (op.value === selectedOp ? " selected" : "") + ">" + op.label + "</option>";
+						}).join("");
+					};
+
+					// Helper: build field select options HTML
+					var buildFieldOptions = function(selectedField) {
+						var opts = "<option value=''></option>";
+						fieldOptions.forEach(function(f) {
+							opts += "<option value='" + f.value + "'" + (f.value === selectedField ? " selected" : "") + ">" + f.label + "</option>";
+						});
+						return opts;
+					};
+
+					// Helper: hide logic dropdown on first row
+					var updateFirstRowLogicVisibility = function() {
+						var $rows = lForm.find("#lc-overlay-filter-rows .lc-filter-row");
+						$rows.each(function(i) {
+							$(this).find(".lc-filter-logic").toggle(i > 0);
+						});
+					};
+
+					var addFilterRow = function(field, operator, value, logic) {
+						logic = logic || "AND";
+						var safeValue = (value || "").replace(/'/g, "&#39;").replace(/"/g, "&quot;");
+						var rowHtml =
+							"<div class='lc-filter-row'>" +
+								"<select class='lc-filter-logic form-select form-select-sm'>" +
+									"<option value='AND'" + (logic === "AND" ? " selected" : "") + ">AND</option>" +
+									"<option value='OR'"  + (logic === "OR"  ? " selected" : "") + ">OR</option>"  +
+								"</select>" +
+								"<small class='lc-field-label'>Field</small>" +
+								"<select class='lc-filter-field form-select form-select-sm'>" + buildFieldOptions(field) + "</select>" +
+								"<small class='lc-field-label'>Operator</small>" +
+								"<select class='lc-filter-operator form-select form-select-sm'>" + buildOperatorOptions(operator) + "</select>" +
+								"<small class='lc-field-label'>Value</small>" +
+								"<input class='lc-filter-value form-control form-control-sm' type='text' value=\"" + safeValue + "\">" +
+								"<small class='lc-filter-value-hint text-warning' style='display:none;'></small>" +
+								"<button class='lc-filter-row-delete btn btn-sm btn-outline-danger' type='button'><span class='oi oi-trash'></span></button>" +
+							"</div>";
+						var $row = $(rowHtml);
+						$row.find(".lc-filter-row-delete").click(function() {
+							$row.remove();
+							updateFirstRowLogicVisibility();
+						});
+						lForm.find("#lc-overlay-filter-rows").append($row);
+						attachFilterValueAutocomplete($row);
+						updateFirstRowLogicVisibility();
+					};
+
+					// Load existing filter rows
+					var existingFilterRows = subjectLayer.get("filterRows");
+					if (existingFilterRows && existingFilterRows.length > 0) {
+						$.each(existingFilterRows, function(i, row) {
+							addFilterRow(row.field, row.operator, row.value, row.logic);
+						});
+					} else {
+						addFilterRow("", "=", "", "AND");
+					}
+
+					// Wire "Add Filter" button
+					lForm.find("#lc-overlay-filter-add").click(function() {
+						addFilterRow("", "=", "", "AND");
+					});
+
+					// Wire "Clear All" button
+					lForm.find("#lc-overlay-filter-clear-all").click(function(e) {
+						e.preventDefault();
+						lForm.find("#lc-overlay-filter-rows").empty();
+						addFilterRow("", "=", "", "AND");
+					});
+
+					lForm.find("#lc-overlay-filter").show();
+				}
+			}
+
+			// The Vector Style object needs to be in this scope
+			// This needs to get cloned
+			let vectorStyle = $.extend(true,{},subjectLayer.get('featureStyle'));
+
+			/**
+			 * Function: prepStylers
+			 * This gets called when the styling modal has been rendered,
+			 * but not shown... which is the perfect time to have jQuery connect
+			 * all our events.
+			 */
+			const prepStylers = () => {
+				$("#lc-overlay-styler input[type='number']").inputSpinner()
+
+				/**
+				 * Only show the styler form for vector layers and
+				 * if it is configured
+				 */
+				const styler = app.plugins.LayerController.pcfg.styler;
+				if (subjectLayer instanceof ol.layer.Vector && styler) {
+					$("#lc-overlay-styler").css('display', 'flex'); // Show styler
+
+					/**
+					 * Get all our styles for the layer from the layer object
+					 */
+
+					/* Point Logic */
+					const pointColor = subjectLayer.get('featureStyle').Point.getFill().getColor();
+					const pointSize = subjectLayer.get('featureStyle').pointSize;
+					const pointIcon = subjectLayer.get('featureStyle').pointSymbol;
+
+					// Renew the correct icon font for the point symbol
+					$('#lc-overlay-styler .widget.point-font .font-btn')
+						.removeClass('oi-media-record')
+						.addClass(`oi-${pointIcon}`);
+
+					/* Line Logic */
+					const line = subjectLayer.get('featureStyle').LineString
+					const lineColor = line.getStroke().getColor();
+					const lineWidth = line.getStroke().getWidth();
+
+					/* Polygon Logic */
+					const poly = subjectLayer.get('featureStyle').Polygon;
+					const polyColor = poly.getFill().getColor();
+					const polyStrokeColor = poly.getStroke().getColor();
+					const polyStrokeWidth = poly.getStroke().getWidth();
+
+					// Define the menu button behaviour
+					$("#lc-overlay-menu div").on('click', (e) => {
+						// Toggle buttons
+						$('#lc-overlay-menu div').removeClass('active');
+						$(e.target).addClass('active');
+
+						// Fade in content
+						const featureType = $(e.target).data('feature')
+						$('#lc-overlay-content .styler').hide();
+						$(`#lc-overlay-content .${featureType}`)
+							.css('display', 'flex')
+							.hide()
+							.fadeIn();
+					})
+
+					// Define the point colour behaviour
+					$("#lc-overlay-styler .point .point-fill").colorPick({
+						initialColor: pointColor,
+						onColorSelected: function () {
+							this.element.css({ backgroundColor: this.color }); // Style button
+
+							vectorStyle.Point.setFill(new ol.style.Fill({ color: this.color })); // Style object
+							vectorStyle.MultiPoint.setFill(new ol.style.Fill({ color: this.color })); // Style object
+						}
+					});
+
+					// Define the line colour behaviour
+					$("#lc-overlay-styler .line .line-fill").colorPick({
+						initialColor: lineColor,
+						onColorSelected: function () {
+							this.element.css({ backgroundColor: this.color }); // Style button
+
+							vectorStyle.LineString.getStroke().setColor(this.color); // Style object
+						}
+					});
+
+					// Define the fill colour behaviour
+					$("#lc-overlay-styler .polygon .poly-fill").colorPick({
+						initialColor: polyColor,
+						onColorSelected: function () {
+							this.element.css({ backgroundColor: this.color }); // Style button
+							vectorStyle.Polygon.getFill().setColor(this.color); // Style object
+						}
+					});
+
+					// Define the colour behaviour
+					$("#lc-overlay-styler .polygon .poly-stroke").colorPick({
+						initialColor: polyStrokeColor,
+						onColorSelected: function () {
+							this.element.css({ borderColor: this.color });
+
+							vectorStyle.Polygon.getStroke().setColor(this.color);
+						}
+					});
+
+					// The line width
+					// $("#lc-overlay-styler .weight-widget input").val(weight);
+
+					// $("#lc-overlay-styler .font-btn").attr('class', `font-btn oi oi-${icon}`);
+
+					// Point Size
+					$('#lc-overlay-styler .widget.point-size input')
+						.val(pointSize)
+						.on('change', (e) => {
+							const r = $(e.target).val();
+							vectorStyle.pointSize = r;
+						});
+
+					// Line Width
+					$('#lc-overlay-styler .widget.line-size input')
+						.val(lineWidth)
+						.on('change', (e) => {
+							const r = $(e.target).val();
+							vectorStyle.LineString.getStroke().setWidth(r);
+							vectorStyle.MultiLineString.getStroke().setWidth(r);
+						});
+
+					// Polygon Border Width
+					$('#lc-overlay-styler .widget.poly-size input')
+						.val(polyStrokeWidth)
+						.on('change', (e) => {
+							const r = $(e.target).val();
+							vectorStyle.Polygon.getStroke().setWidth(r);
+							vectorStyle.MultiPolygon.getStroke().setWidth(r);
+						});
+
+					// The symbol button in the styling modal.
+					$("#lc-overlay-styler .symbol-widget").on("click", (e) => {
+						e.preventDefault();
+
+						// Stop event if clicking the mother button or pallet
+						const a = $(e.target).hasClass("pallet-btn");
+						const b = $(e.target).hasClass("font-pallet");
+						if (a || b) return;
+
+						// Display the symbol picker
+						$("#lc-overlay-styler .font-pallet").fadeIn(200);
+
+						// Register a listener for clicking outside the symbol picker
+						$("body").on("mouseup", (e) => {
+							const fontClass = $(e.target).hasClass("font-btn");
+							if (!fontClass) { // Didn't click the button
+								// Fade out the pallet
+								$("#lc-overlay-styler .font-pallet").fadeOut(200);
+								// Remove click listener
+								$("body").off("mouseup");
+							}
+						})
+					});
+
+					// The symbol buttons on the pallet
+					$("#lc-overlay-styler .pallet-btn").on("click", (e) => {
+						const palletBtn = e.target.className;
+						const newFont = /oi\-(.*)\s/.exec(palletBtn)[1];
+						const widgetBtn = $("#lc-overlay-styler .font-btn").attr("class");
+						const oldFont = /oi\-(.*)/.exec(widgetBtn)[1];
+						const src = `application/lib/open-iconic-1.1.1/svg/${newFont}.svg`;
+						const icon = new ol.style.Icon({
+							src: src,
+							scale: [1, 1]
+						});
+						vectorStyle.Point.setImage(icon);
+						vectorStyle.pointSymbol = newFont;
+
+						// Change the button icon on the styler modal.
+						$("#lc-overlay-styler .font-btn")
+							.removeClass(`oi-${oldFont}`)
+							.addClass(`oi-${newFont}`);
+					});
+
+				} else { // Not a vector layer
+					$("#lc-overlay-styler").css('display', 'none'); // Hide styler
+				}
+			};
+
+			// Show stylizer dialog (CAN DO MORE HERE IN THE FUTURE.....)
+			bootbox.dialog({
+				title: title,
+				message: lForm,
+				onShow: prepStylers, // Connect all the styling events and such
+				centerVertical: true,
+				buttons: {
+					cancel: {
+						label: "Cancel",
+						className: "btn-secondary",
+						callback: () => {
+							vectorStyle = $.extend(true,{},subjectLayer.get('featureStyle'));
+						}
+					},
+					ok: {
+						label: "OK",
+						className: "btn-primary",
+						callback: function (result) {
+
+							// Get and set opacity
+							var newTransparency = $("#lc-overlay-transparency").val();
+
+							subjectLayer.setOpacity((1 - newTransparency));
+
+							var newStyle = $("input[name='lc-overlay-style']:checked").val();
+							if (initialStyle !== null && typeof newStyle === "string" && newStyle !== initialStyle) {
+								app.plugins.LayerController.setOverlayLayerStyle(subjectLayer, newStyle);
+							}
+
+							// Get and set CQL filter
+							if (subjectLayer.get("attributes")) {
+								// Build attribute type map for value quoting
+								var attrTypeMap = {};
+								$.each(subjectLayer.get("attributes"), function (index, attribute) {
+									attrTypeMap[attribute.name] = attribute.localType;
+								});
+
+								// Read all filter rows and build CQL
+								var filterRows = [];
+								var cqlParts = [];
+								$("#lc-overlay-filter-rows .lc-filter-row").each(function () {
+									var filterField    = $(this).find(".lc-filter-field").val();
+									var filterOperator = $(this).find(".lc-filter-operator").val();
+									var filterValue    = $(this).find(".lc-filter-value").val();
+									var filterLogic    = $(this).find(".lc-filter-logic").val();
+									if (filterField && filterOperator && filterValue) {
+										filterRows.push({ field: filterField, operator: filterOperator, value: filterValue, logic: filterLogic });
+										var localType   = attrTypeMap[filterField];
+										var valuePrefix  = "";
+										var valuePostfix = "";
+										if (localType === "string") {
+											if (filterOperator === "LIKE") {
+												valuePrefix  = "'%";
+												valuePostfix = "%'";
+											} else {
+												valuePrefix  = "'";
+												valuePostfix = "'";
+											}
+										} else if (localType === "date-time") {
+											valuePrefix  = "'";
+											valuePostfix = "'";
+										}
+										cqlParts.push({ logic: filterLogic, cql: filterField + " " + filterOperator + " " + valuePrefix + filterValue + valuePostfix });
+									}
+								});
+
+								// Assemble CQL string
+								var userFilter = null;
+								if (cqlParts.length > 0) {
+									userFilter = cqlParts[0].cql;
+									for (var i = 1; i < cqlParts.length; i++) {
+										userFilter += " " + cqlParts[i].logic + " " + cqlParts[i].cql;
+									}
+								}
+
+								// Add time filter if it exists
+								if (subjectLayer.get("dateColumn")) {
+									var timeFilter = subjectLayer.get("dateColumn") + " BETWEEN " + subjectLayer.get("minDate") + " AND " + subjectLayer.get("maxDate");
+									userFilter = (userFilter) ? userFilter + " AND " + timeFilter : timeFilter;
+								}
+
+
+								//Determine if layer is a WMS or a vector and set the appropriate filter
+								if (subjectLayer instanceof ol.layer.Vector) {
+									var layerSource = subjectLayer.getSource();
+									var isCluster = layerSource instanceof ol.source.Cluster;
+									var rawSource = isCluster ? layerSource.getSource() : layerSource;
+
+									// For cluster layers, snapshot all features before the first filter so we can restore them
+									if (isCluster && !subjectLayer.get('allFeatures')) {
+										subjectLayer.set('allFeatures', rawSource.getFeatures().slice());
+									}
+									var allFeatures = isCluster ? subjectLayer.get('allFeatures') : rawSource.getFeatures();
+									var hiddenFeatureStyle = new ol.style.Style({});
+
+									var evaluateRowMatch = function(feature, row) {
+										var localType = attrTypeMap[row.field];
+										var featureValue = feature.get(row.field);
+										var filterValue = row.value;
+
+										if (typeof featureValue === "undefined" || featureValue === null) {
+											return false;
+										}
+										
+										if (localType === "date-time") {
+											var featureDate = new Date(featureValue).getTime();
+											var filterDate = new Date(filterValue).getTime();
+											if (isNaN(featureDate) || isNaN(filterDate)) return false;
+											if (row.operator === "=") return featureDate === filterDate;
+											if (row.operator === "<>") return featureDate !== filterDate;
+											if (row.operator === ">") return featureDate > filterDate;
+											if (row.operator === "<") return featureDate < filterDate;
+											if (row.operator === "LIKE") return String(featureValue).indexOf(String(filterValue)) !== -1;
+											return false;
+										}
+
+										if (localType === "string") {
+											var featureString = String(featureValue);
+											var filterString = String(filterValue);
+											if (row.operator === "=") return featureString === filterString;
+											if (row.operator === "<>") return featureString !== filterString;
+											if (row.operator === ">") return featureString > filterString;
+											if (row.operator === "<") return featureString < filterString;
+											if (row.operator === "LIKE") return featureString.indexOf(filterString) !== -1;
+											return false;
+										}
+
+										var featureNumber = Number(featureValue);
+										var filterNumber = Number(filterValue);
+										if (isNaN(featureNumber) || isNaN(filterNumber)) {
+											if (row.operator === "=") return String(featureValue) === String(filterValue);
+											if (row.operator === "<>") return String(featureValue) !== String(filterValue);
+											if (row.operator === "LIKE") return String(featureValue).indexOf(String(filterValue)) !== -1;
+											return false;
+										}
+
+										if (row.operator === "=") return featureNumber === filterNumber;
+										if (row.operator === "<>") return featureNumber !== filterNumber;
+										if (row.operator === ">") return featureNumber > filterNumber;
+										if (row.operator === "<") return featureNumber < filterNumber;
+										if (row.operator === "LIKE") return String(featureValue).indexOf(String(filterValue)) !== -1;
+										return false;
+									};
+
+									if (isCluster) {
+										// Cluster layers: filter by removing/re-adding features on the raw source so re-clustering occurs
+										var visibleFeatures = [];
+										$.each(allFeatures, function(index, feature) {
+											var matchesUserFilter = true;
+											if (filterRows.length > 0) {
+												matchesUserFilter = evaluateRowMatch(feature, filterRows[0]);
+												for (var rowIndex = 1; rowIndex < filterRows.length; rowIndex++) {
+													var rowMatch = evaluateRowMatch(feature, filterRows[rowIndex]);
+													matchesUserFilter = (filterRows[rowIndex].logic === "OR") ? (matchesUserFilter || rowMatch) : (matchesUserFilter && rowMatch);
+												}
+											}
+											var matchesTimeFilter = true;
+											if (subjectLayer.get("dateColumn")) {
+												var dateValue = feature.get(subjectLayer.get("dateColumn"));
+												var featureDate = new Date(dateValue).getTime();
+												var minDate = new Date(subjectLayer.get("minDate")).getTime();
+												var maxDate = new Date(subjectLayer.get("maxDate")).getTime();
+												matchesTimeFilter = (!isNaN(featureDate) && !isNaN(minDate) && !isNaN(maxDate)) ? (featureDate >= minDate && featureDate <= maxDate) : false;
+											}
+											if (matchesUserFilter && matchesTimeFilter) visibleFeatures.push(feature);
+										});
+										rawSource.clear(true);
+										rawSource.addFeatures(visibleFeatures);
+									} else {
+										// Non-cluster vector: hide features via empty style
+										$.each(allFeatures, function (index, feature) {
+											var matchesUserFilter = true;
+											if (filterRows.length > 0) {
+												matchesUserFilter = evaluateRowMatch(feature, filterRows[0]);
+												for (var rowIndex = 1; rowIndex < filterRows.length; rowIndex++) {
+													var rowMatch = evaluateRowMatch(feature, filterRows[rowIndex]);
+													if (filterRows[rowIndex].logic === "OR") {
+														matchesUserFilter = matchesUserFilter || rowMatch;
+													} else {
+														matchesUserFilter = matchesUserFilter && rowMatch;
+													}
+												}
+											}
+											var matchesTimeFilter = true;
+											if (subjectLayer.get("dateColumn")) {
+												var dateValue = feature.get(subjectLayer.get("dateColumn"));
+												var featureDate = new Date(dateValue).getTime();
+												var minDate = new Date(subjectLayer.get("minDate")).getTime();
+												var maxDate = new Date(subjectLayer.get("maxDate")).getTime();
+												if (isNaN(featureDate) || isNaN(minDate) || isNaN(maxDate)) {
+													matchesTimeFilter = false;
+												} else {
+													matchesTimeFilter = (featureDate >= minDate && featureDate <= maxDate);
+												}
+											}
+											if (matchesUserFilter && matchesTimeFilter) {
+												feature.setStyle(undefined);
+											} else {
+												feature.setStyle(hiddenFeatureStyle);
+											}
+										});
+									}
+								} else {
+									setCqlFilter(subjectLayer, app.plugins.LayerController.name, userFilter);
+								}
+
+								// Persist filter rows on the layer
+								subjectLayer.set("filterRows", filterRows);
+							} else if (subjectLayer instanceof ol.layer.Vector) {
+								// WFS/Vector layer without a configured attributes list -
+								// read filter rows from UI and apply per-feature visibility
+								var wfsFilterRows = [];
+								$("#lc-overlay-filter-rows .lc-filter-row").each(function () {
+									var filterField    = $(this).find(".lc-filter-field").val();
+									var filterOperator = $(this).find(".lc-filter-operator").val();
+									var filterValue    = $(this).find(".lc-filter-value").val();
+									var filterLogic    = $(this).find(".lc-filter-logic").val();
+									if (filterField && filterOperator && filterValue) {
+										wfsFilterRows.push({ field: filterField, operator: filterOperator, value: filterValue, logic: filterLogic });
+									}
+								});
+
+								var wfsLayerSource = subjectLayer.getSource();
+								var wfsIsCluster = wfsLayerSource instanceof ol.source.Cluster;
+								var wfsRawSrc = wfsIsCluster ? wfsLayerSource.getSource() : wfsLayerSource;
+
+								// For cluster layers, snapshot all features before the first filter so we can restore them
+								if (wfsIsCluster && !subjectLayer.get('allFeatures')) {
+									subjectLayer.set('allFeatures', wfsRawSrc.getFeatures().slice());
+								}
+								var wfsAllFeatures = wfsIsCluster ? subjectLayer.get('allFeatures') : wfsRawSrc.getFeatures();
+								var wfsHiddenStyle = new ol.style.Style({});
+
+								var evaluateWfsRowMatch = function(feature, row) {
+									var featureValue = feature.get(row.field);
+									var filterVal = row.value;
+									if (typeof featureValue === "undefined" || featureValue === null) return false;
+									var featureNumber = Number(featureValue);
+									var filterNumber  = Number(filterVal);
+									if (!isNaN(featureNumber) && !isNaN(filterNumber) && String(featureValue).trim() !== "") {
+										if (row.operator === "=")  return featureNumber === filterNumber;
+										if (row.operator === "<>") return featureNumber !== filterNumber;
+										if (row.operator === ">")  return featureNumber > filterNumber;
+										if (row.operator === "<")  return featureNumber < filterNumber;
+										if (row.operator === "LIKE") return String(featureValue).indexOf(String(filterVal)) !== -1;
+									} else {
+										var fStr = String(featureValue);
+										var vStr = String(filterVal);
+										if (row.operator === "=")  return fStr === vStr;
+										if (row.operator === "<>") return fStr !== vStr;
+										if (row.operator === ">")  return fStr > vStr;
+										if (row.operator === "<")  return fStr < vStr;
+										if (row.operator === "LIKE") return fStr.indexOf(vStr) !== -1;
+									}
+									return false;
+								};
+
+								if (wfsIsCluster) {
+									// Cluster layers: filter by removing/re-adding features on the raw source so re-clustering occurs
+									var wfsVisible = [];
+									$.each(wfsAllFeatures, function(index, feature) {
+										var matches = true;
+										if (wfsFilterRows.length > 0) {
+											matches = evaluateWfsRowMatch(feature, wfsFilterRows[0]);
+											for (var rowIndex = 1; rowIndex < wfsFilterRows.length; rowIndex++) {
+												var rowMatch = evaluateWfsRowMatch(feature, wfsFilterRows[rowIndex]);
+												matches = (wfsFilterRows[rowIndex].logic === "OR") ? (matches || rowMatch) : (matches && rowMatch);
+											}
+										}
+										if (matches) wfsVisible.push(feature);
+									});
+									wfsRawSrc.clear(true);
+									wfsRawSrc.addFeatures(wfsVisible);
+								} else {
+									// Non-cluster vector: hide features via empty style
+									$.each(wfsAllFeatures, function(index, feature) {
+										var matches = true;
+										if (wfsFilterRows.length > 0) {
+											matches = evaluateWfsRowMatch(feature, wfsFilterRows[0]);
+											for (var rowIndex = 1; rowIndex < wfsFilterRows.length; rowIndex++) {
+												var rowMatch = evaluateWfsRowMatch(feature, wfsFilterRows[rowIndex]);
+												if (wfsFilterRows[rowIndex].logic === "OR") {
+													matches = matches || rowMatch;
+												} else {
+													matches = matches && rowMatch;
+												}
+											}
+										}
+										feature.setStyle(matches ? undefined : wfsHiddenStyle);
+									});
+								}
+
+								// Persist filter rows on the layer
+								subjectLayer.set("filterRows", wfsFilterRows);
+							}
+
+							/**
+							 * Refreshing layer is different depending on type
+							 */
+							if (subjectLayer instanceof ol.layer.Vector) {
+								subjectLayer.changed();
+								const legendId = ol.util.getUid(subjectLayer);
+								if (subjectLayer.dropped && $("#lc-legend-div-" + legendId).css("display") !== "none") {
+									app.plugins.LayerController.refreshOverlayLegend(legendId);
+								}
+							} else {
+								subjectLayer.getSource().refresh(); // Refresh the layer
+							}
+
+							// Remember application state if available and configured
+							rememberState();
+						}
+					}
+				}
+			});
+		});
+	}
+
+	/**
+	 * Function: searchForLayers
+	 * @param (string) search term
+	 * @returns () nothing
+	 * Function that searches the configured additional sources using a keyword
+	 */
+	searchForLayers(searchTerm) {
+		// Bail if already running
+		if (this.searchForLayersIsWorking) return;
+		this.searchForLayersIsWorking = true;
+		
+		// Start the spinner
+		var spinner = new Spinner(app.spinnerOptionsMedium).spin($("#lc-addable-layers-ig")[0]);
+
+		this.clearAddableLayerSelection();
+		$("#lc-matching-layers").empty();
+		$("#lc-layer-results-status").text("Searching layers...");
+		$("#lc-matching-layers").attr("aria-busy", "true");
+
+		// Lock the search input
+		$("#lc-filter-input").prop("readonly", true);
+
+		// Clear addable layer store
+		app.plugins.LayerController.addableLayerStore = [];
+
+		var sourceCount = app.plugins.LayerController.pcfg.additionalSources.length;
+		var completedSourceCount = 0;
+		var finalizeSearch = function() {
+			app.plugins.LayerController.renderAddableLayers(!!(searchTerm && searchTerm.trim()));
+			$("#lc-matching-layers").attr("aria-busy", "false");
+
+			app.plugins.LayerController.searchForLayersIsWorking = false;
+			setTimeout(function () {
+				$("#lc-filter-input").prop("readonly", false);
+				spinner.stop();
+			}, 100);
+		};
+
+		var completeSourceSearch = function(matchedLayers) {
+			if (matchedLayers && matchedLayers.length > 0) {
+				$.merge(app.plugins.LayerController.addableLayerStore, matchedLayers);
+			}
+			completedSourceCount++;
+			if (completedSourceCount >= sourceCount) {
+				finalizeSearch();
+			}
+		};
+
+		if (sourceCount === 0) {
+			finalizeSearch();
+			return;
+		}
+
+		// For each additional source configured, get it's list of available layers
+		$.each(app.plugins.LayerController.pcfg.additionalSources, function (index, source) {
+			if (source.type === "arcgis-online-search") {
+				app.plugins.LayerController.fetchArcGISOnlineSearchResults(source, searchTerm, completeSourceSearch);
+				return;
+			}
+
+			var cacheKey = app.plugins.LayerController.getAdditionalSourceCacheKey(source);
+			if (app.plugins.LayerController.getCapabilitiesCache[cacheKey]) {
+				// Get the cached result
+				var gcJson = app.plugins.LayerController.getCapabilitiesCache[cacheKey];
+
+				// Build the available layers array (filter if configured)
+				var allLayers = [];
+				var availableLayers = [];
+				if (source.type === "arcgis-online-search") {
+					availableLayers = (gcJson.results) ? gcJson.results : [];
+				} else {
+					if (gcJson.Capability.Layer.Layer && gcJson.Capability.Layer.Layer.length > 0) allLayers = gcJson.Capability.Layer.Layer;
+					if (source.filter) {
+						$.each(allLayers, function (index, layer) {
+							if (layer.Name.indexOf(source.filter) != -1) availableLayers.push(layer);
+						});
+					} else {
+						availableLayers = allLayers;
+					}
+				}
+
+				// Use passed search term to find matching layers
+				var matchedLayers = [];
+				$.each(availableLayers, function (index, layer) {
+					// Assume no search term... ...add all layers as matched layers
+					var match = true;
+
+					// If a search term was passed, try to find a match for it in all of the fields
+					if (searchTerm) {
+						match = false;
+						if (layer.Name && layer.Name.toUpperCase().indexOf(searchTerm.toUpperCase()) != -1) match = true;
+						if (layer.Title && layer.Title.toUpperCase().indexOf(searchTerm.toUpperCase()) != -1) match = true;
+						if (layer.Abstract && layer.Abstract.toUpperCase().indexOf(searchTerm.toUpperCase()) != -1) match = true;
+						if (app.plugins.LayerController.getAddableLayerGroup(layer).toUpperCase().indexOf(searchTerm.toUpperCase()) != -1) match = true;
+						if (layer.layerType && layer.layerType.toUpperCase().indexOf(searchTerm.toUpperCase()) != -1) match = true;
+						if (layer.KeywordList) {
+							if (layer.KeywordList.length > 0) {
+								$.each(layer.KeywordList, function (i, keyword) {
+									if (keyword.toUpperCase().indexOf(searchTerm.toUpperCase()) != -1) match = true;
+								});
+							}
+						}
+					}
+
+					// Add as a matched layer if a match was found
+					if (match === true) {
+						if (!layer.sourceUrl) layer.sourceUrl = source.url;
+						if (!layer.sourceName) layer.sourceName = source.name;
+						if (source.grouping) layer.sourceGrouping = source.grouping;
+						if (typeof layer.withCredentials === "undefined") layer.withCredentials = (source.withCredentials) ? source.withCredentials : false;
+						matchedLayers.push(layer);
+					}
+				});
+
+				// Merge matchedLayers from this source with all matched layers list
+				completeSourceSearch(matchedLayers);
+			} else {
+				completeSourceSearch([]);
+			}
+		});
+	}
+
+	getAddableLayerGroup(layer) {
+		if (typeof layer.sourceGrouping === "string" && layer.sourceGrouping.trim()) return layer.sourceGrouping.trim();
+		var name = String(layer.Name || "");
+		var unqualifiedName = name.substring(name.lastIndexOf(":") + 1);
+		var schema = unqualifiedName.indexOf(".") > 0 ? unqualifiedName.split(".")[0] : "";
+		var namespace = name.indexOf(":") > 0 ? name.split(":")[0] : "";
+		return (schema || namespace || layer.sourceName || "Other Layers").replace(/^WHSE_/i, "").replace(/_/g, " ");
+	}
+
+	getSourceFilteredLayerIndexes() {
+		var sourceFilter = $("#lc-source-filter").val() || "";
+		var indexes = [];
+		$.each(this.addableLayerStore, function(index, layer) {
+			if (!sourceFilter || layer.sourceName === sourceFilter) indexes.push(index);
+		});
+		return indexes;
+	}
+
+	renderAddableLayers(expandGroups) {
+		var controller = this;
+		var groups = new Map();
+		var visibleIndexes = this.getSourceFilteredLayerIndexes();
+		$.each(visibleIndexes, function(i, index) {
+			var layer = controller.addableLayerStore[index];
+			var groupName = controller.getAddableLayerGroup(layer);
+			if (!groups.has(groupName)) groups.set(groupName, []);
+			groups.get(groupName).push({ index: index, layer: layer });
+		});
+
+		var container = $("#lc-matching-layers").empty();
+		var groupNames = Array.from(groups.keys()).sort(function(a, b) { return a.localeCompare(b); });
+		$.each(groupNames, function(groupIndex, groupName) {
+			var entries = groups.get(groupName).sort(function(a, b) {
+				return String(a.layer.Title || a.layer.Name).localeCompare(String(b.layer.Title || b.layer.Name));
+			});
+			var group = $("<details></details>").addClass("lc-addable-group");
+			if (expandGroups || groupNames.length === 1) group.prop("open", true);
+			var summary = $("<summary></summary>").appendTo(group);
+			$("<span></span>").addClass("lc-addable-group-name").text(groupName).appendTo(summary);
+			$("<span></span>").addClass("lc-addable-count").text(entries.length).appendTo(summary);
+			var list = $("<div></div>").addClass("lc-addable-group-layers").appendTo(group);
+			$.each(entries, function(entryIndex, entry) {
+				var card = $("<div></div>").addClass("lc-addable-layer").attr("data-layer-index", entry.index);
+				var text = $("<div></div>").addClass("lc-addable-layer-text").appendTo(card);
+				$("<button></button>").attr({
+					type: "button",
+					"data-layer-index": entry.index,
+					"aria-expanded": "false",
+					"aria-controls": "lc-addable-layer-options",
+					title: "Show or hide style and metadata"
+				}).addClass("lc-toggle-addable-layer").text(entry.layer.Title || entry.layer.Name).appendTo(text);
+				if (entry.layer.Abstract) {
+					$("<div></div>").addClass("lc-addable-description").text(controller.stripHtml(entry.layer.Abstract)).appendTo(text);
+				}
+				if (entry.layer.sourceName) $("<small></small>").text(entry.layer.sourceName).appendTo(text);
+				$("<button></button>").attr({
+					type: "button",
+					"data-layer-index": entry.index,
+					"aria-label": "Add " + (entry.layer.Title || entry.layer.Name)
+				}).addClass("btn btn-sm btn-success lc-add-addable-layer").text("Add").appendTo(card);
+				card.appendTo(list);
+			});
+			group.appendTo(container);
+		});
+		var count = visibleIndexes.length;
+		$("#lc-layer-results-status").text(count ? count + " layers in " + groupNames.length + " groups" : "No layers found. Try another search.");
+	}
+
+	clearAddableLayerSelection() {
+		this.selectedAddableLayerIndex = null;
+		$("#lc-matching-layers .lc-addable-layer").removeClass("lc-addable-layer-selected");
+		$("#lc-matching-layers .lc-toggle-addable-layer").attr("aria-expanded", "false");
+		$("#lc-addable-layer-options").hide().appendTo("#lc-addable-layer-options-host");
+		$("#lc-layer-details, #lc-layer-styles").hide();
+		$("#lc-layer-styles").prop("open", true);
+		$("#lc-layer-details").prop("open", false);
+		$("#lc-layer-style-options").empty();
+	}
+
+	selectAddableLayer(index) {
+		this.clearAddableLayerSelection();
+		this.selectedAddableLayerIndex = index;
+		var card = $("#lc-matching-layers .lc-addable-layer").filter(function() {
+			return Number($(this).attr("data-layer-index")) === index;
+		});
+		card.addClass("lc-addable-layer-selected").find(".lc-toggle-addable-layer").attr("aria-expanded", "true");
+		$("#lc-addable-layer-options").insertAfter(card).show();
+		this.showOverlayLayerDetails();
+		this.showAddableLayerStyles(this.addableLayerStore[index]);
+	}
+
+	showAddableLayerStyles(layer) {
+		var styles = layer.Style || [];
+		if (layer.layerAdderType || styles.length < 2) return;
+		this.renderStyleOptions($("#lc-layer-style-options"), styles, "lc-layer-style", null);
+		$("#lc-layer-styles .lc-section-count").text(styles.length + " styles");
+		$("#lc-layer-styles").show();
+	}
+
+	renderStyleOptions(container, styles, radioName, selectedStyleName) {
+		container.empty();
+		var hasSelection = styles.some(function(style) { return (style.Name || "") === selectedStyleName; });
+		$.each(styles, function(index, style) {
+			var card = $("<label></label>").addClass("lc-style-option");
+			var isChecked = hasSelection ? (style.Name || "") === selectedStyleName : index === 0;
+			var input = $("<input>").attr({ type: "radio", name: radioName, value: style.Name || "" }).prop("checked", isChecked);
+			card.append(input);
+			$("<span></span>").text((style.Title || style.Name || "Default").replace(/_/g, " ")).appendTo(card);
+			// Some WMS services omit STYLE from the default style's advertised legend URL.
+			var legend = (style.LegendURL || []).find(function(item) { return item.OnlineResource && /^image\//i.test(item.Format || ""); });
+			if (legend) {
+				var legendUrl = new URL(legend.OnlineResource, window.location.href);
+				if (/^https?:$/.test(legendUrl.protocol)) {
+					legendUrl.searchParams.set("STYLE", style.Name || "");
+					$("<img>").attr({ src: legendUrl.href, alt: "", loading: "lazy" }).on("error", function() {
+						$(this).replaceWith($("<small></small>").text("Preview unavailable"));
+					}).appendTo(card);
+				}
+			}
+			card.appendTo(container);
+		});
+	}
+
+	getBaseLayerThumbnailUrls(layer) {
+		var urls = [];
+		if (layer.get("thumbnailUrl")) urls.push(layer.get("thumbnailUrl"));
+		var title = String(layer.get("title") || "").trim();
+		if (title) {
+			var basePath = "application/img/basemaps/" + encodeURIComponent(title);
+			urls.push(basePath + ".png");
+		}
+		var generatedUrl = this.getGeneratedBaseLayerThumbnailUrl(layer);
+		if (generatedUrl) urls.push(generatedUrl);
+		urls.push("application/img/basemaps/default.svg");
+		return urls;
+	}
+
+	getGeneratedBaseLayerThumbnailUrl(layer) {
+		var source = layer.getSource();
+		if (!source) return null;
+		var projection = ol.proj.get("EPSG:3857");
+		var centre = ol.proj.fromLonLat([-123.5, 49.8], projection);
+		try {
+			if (source instanceof ol.source.XYZ || source instanceof ol.source.TileWMS) {
+				var tileGrid = source.getTileGridForProjection ? source.getTileGridForProjection(projection) : source.getTileGrid();
+				var tileCoord = tileGrid.getTileCoordForCoordAndZ(centre, Math.min(6, tileGrid.getMaxZoom()));
+				return source.getTileUrlFunction()(tileCoord, 1, projection) || null;
+			}
+			if (source instanceof ol.source.ImageWMS && source.getUrl()) {
+				var half = 300000;
+				var params = $.extend({
+					SERVICE: "WMS",
+					VERSION: "1.3.0",
+					REQUEST: "GetMap",
+					FORMAT: "image/png",
+					TRANSPARENT: "false",
+					CRS: "EPSG:3857",
+					WIDTH: 160,
+					HEIGHT: 100,
+					BBOX: [centre[0] - half, centre[1] - half * 0.625, centre[0] + half, centre[1] + half * 0.625].join(",")
+				}, source.getParams());
+				return source.getUrl() + (source.getUrl().indexOf("?") === -1 ? "?" : "&") + $.param(params);
+			}
+		} catch (e) {
+			logger("WARN", this.name + ": Unable to build thumbnail for base layer '" + layer.get("title") + "' - " + e);
+		}
+		return null;
+	}
+
+	/**
+	 * Function: addBaseLayerControl
+	 * @param (object) layer
+	 * @param (boolean) allowLayerRemoval
+	 * @returns () nothing
+	 * Function that adds a base layer control to the layer control tab
+	 */
+	addBaseLayerControl(layer, allowLayerRemoval) {
+		// Get the template and clone it
+		var clone = $(".lc-baselayer-template").clone(true);
+
+		// Remove template class
+		clone.removeClass("lc-baselayer-template");
+
+		// Tag the layerId to this layer control element (functions downstream will make reference to this)
+		clone.attr("layerId", ol.util.getUid(layer));
+
+		// Configure and show baselayer control
+		if (layer.get("visible")) clone.find("input").prop("checked", true);
+		clone.find(".lc-baselayer-radio").attr("id", "lc-baselayer-radio-" + ol.util.getUid(layer));
+		clone.find(".lc-baselayer-title").text(layer.get("title"));
+		clone.find(".form-check-label").attr("for", "lc-baselayer-radio-" + ol.util.getUid(layer)); // associate label with radio button (so clicking on label also changes state)
+		var thumbnailUrls = app.plugins.LayerController.getBaseLayerThumbnailUrls(layer);
+		var thumbnail = clone.find(".lc-baselayer-thumb");
+		var thumbnailImg = $("<img>").attr({ alt: "", loading: "lazy" }).appendTo(thumbnail);
+		var tryNextThumbnail = function () {
+			if (!thumbnailUrls.length) {
+				thumbnailImg.remove();
+				thumbnail.addClass("lc-baselayer-thumb-empty");
+				return;
+			}
+			thumbnailImg.attr("src", thumbnailUrls.shift());
+		};
+		thumbnailImg.on("error", tryNextThumbnail);
+		tryNextThumbnail();
+		clone.show();
+
+		// Show layer remove button if requested
+		if (allowLayerRemoval) clone.find(".lc-remove-baselayer-btn").show();
+
+		// Add baselayer control event handlers
+		clone.find(".lc-baselayer-radio").change(function () {
+			var layerId = $(this).closest(".lc-baselayer-control").attr("layerId");
+			app.plugins.LayerController.switchBaseMap(layerId);
+		});
+		
+		/*
+		// Register layer spy listener
+		clone.find(".lc-baselayer-radio").on("contextmenu", function () {
+			var layerId = $(this).closest(".lc-baselayer-control").attr("layerId");
+			startLayerSpy(layerId);
+		});
+		*/
+
+		// Register layer remove event handler if requested
+		if (allowLayerRemoval) {
+			clone.find(".lc-remove-baselayer-btn").click(function () {
+				var layerId = $(this).closest(".lc-baselayer-control").attr("layerId");
+				app.plugins.LayerController.removeLayer(layerId);
+			});
+		}
+
+		// Show overlays fieldset
+		app.plugins.LayerController.tabContent.find(".lc-fs-baselayers").show();
+
+		// Add (prepend) control to fieldset
+		app.plugins.LayerController.tabContent.find(".lc-fs-baselayers .lc-fs-content").prepend(clone);
+	}
+
+	/**
+	 * Function: updateOverlayGroupCounter
+	 * @param (object) header
+	 * @returns () nothing
+	 * Function that updates the number of layers in the overlay group
+	 */
+	updateOverlayGroupCounter(header) {
+		// Get the number of elements in the list corresponding to the given header
+		const count = $(header).next(".ui-accordion-content").find(".lc-overlay-group-list").children().length;
+		// Update header text
+		$(header).find(".counter").text(count);
+	}
+
+	normalizeServiceUrl(url) {
+		try {
+			var parsedUrl = new URL(url, window.location.href);
+			return (parsedUrl.origin + parsedUrl.pathname).replace(/\/+$/, "").toLowerCase();
+		} catch (e) {
+			return String(url || "").replace(/\/+$/, "").toLowerCase();
+		}
+	}
+
+	findCapabilitiesLayer(layers, layerName) {
+		var unqualifiedName = layerName.substring(layerName.lastIndexOf(":") + 1);
+		var match = null;
+		$.each(layers || [], function(index, capLayer) {
+			if (capLayer.Name === layerName || capLayer.Name === unqualifiedName) {
+				match = capLayer;
+				return false;
+			}
+			match = app.plugins.LayerController.findCapabilitiesLayer(capLayer.Layer, layerName);
+			if (match) return false;
+		});
+		return match;
+	}
+
+	getOverlayLayerStyles(layer) {
+		if (Array.isArray(layer.get("availableStyles"))) return layer.get("availableStyles");
+		var source = layer.getSource();
+		if (!(source instanceof ol.source.ImageWMS || source instanceof ol.source.TileWMS)) return [];
+
+		var layerName = String(source.getParams().LAYERS || "");
+		if (!layerName || layerName.indexOf(",") !== -1) return [];
+		var sourceUrl = (source instanceof ol.source.TileWMS) ? (source.getUrls() || [])[0] : source.getUrl();
+		var normalizedUrl = this.normalizeServiceUrl(sourceUrl);
+		var styles = [];
+		$.each(this.pcfg.additionalSources || [], function(index, additionalSource) {
+			if (additionalSource.type === "arcgis-online-search") return;
+			if (app.plugins.LayerController.normalizeServiceUrl(additionalSource.url) !== normalizedUrl) return;
+			var gcJson = app.plugins.LayerController.getCapabilitiesCache[app.plugins.LayerController.getAdditionalSourceCacheKey(additionalSource)];
+			var capLayer = (gcJson && gcJson.Capability) ? app.plugins.LayerController.findCapabilitiesLayer([gcJson.Capability.Layer], layerName) : null;
+			if (capLayer && Array.isArray(capLayer.Style)) {
+				styles = capLayer.Style;
+				return false;
+			}
+		});
+		return styles;
+	}
+
+	setOverlayLayerStyle(layer, styleName) {
+		layer.getSource().updateParams({ STYLES: styleName });
+		var layerId = ol.util.getUid(layer);
+		if ($("#lc-legend-div-" + layerId).css("display") != "none") this.refreshOverlayLegend(layerId);
+		rememberState();
+	}
+
+	/**
+	 * Function: addOverlayLayerControl
+	 * @param (object) layer
+	 * @param (boolean) allowLayerRemoval
+	 * @returns () nothing
+	 * Function that adds a overlay layer control to the layer control tab
+	 */
+	addOverlayLayerControl(layer, allowLayerRemoval) {
+		// Get the template and clone it
+		var clone = $(".lc-overlay-template").clone(true);
+
+		// Remove template class
+		clone.removeClass("lc-overlay-template");
+
+		// Tag the layerId to this layer control element (functions downstream will make reference to this)
+		clone.attr("layerId", ol.util.getUid(layer));
+		clone.attr("id", "lc-overlay-control-" + ol.util.getUid(layer));
+
+		// Configure and show overlay control
+		if (layer.get("visible")) clone.find("input").prop("checked", true);
+		clone.find(".lc-overlay-chkbox").attr("id", "lc-overlay-chkbox-" + ol.util.getUid(layer));
+		clone.find(".form-check-label").html(layer.get("title"));
+		clone.find(".form-check-label").attr("id", "lc-ol-title-" + ol.util.getUid(layer));
+		clone.find(".form-check-label").attr("for", "lc-overlay-chkbox-" + ol.util.getUid(layer)); // associate label with checkbox (so clicking on label also changes state)
+		clone.find(".lc-layer-toolbox").attr("id", "lc-layer-toolbox-" + ol.util.getUid(layer));
+		clone.find(".lc-legend").attr("id", "lc-legend-div-" + ol.util.getUid(layer));
+		$(clone).show();
+
+		// Register toggle visibility checkbox 
+		clone.find(".lc-overlay-chkbox").change(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.toggleLayerVisibility(this.checked, layerId);
+		});
+
+		// Register show legend button
+		clone.find(".lc-overlay-legend-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.showOverlayLegend(layerId);
+		});
+
+		// Register layer modify button
+		clone.find(".lc-modify-overlay-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.openModifyOverlayDialog(layerId);
+		});
+
+		// Register layer error button (a click should refresh the layer)
+		clone.find(".lc-overlay-error-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.refreshLayer(layerId);
+		});
+
+		// Show and register layer remove button requested
+		if (allowLayerRemoval) {
+			clone.find(".lc-overlay-remove-menu-btn").show();
+			clone.find(".lc-overlay-remove-menu-btn").click(function () {
+				var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+				app.plugins.LayerController.removeLayer(layerId);
+			});
+		}
+
+		// Show & register layer download button if configured (and if available)
+		if (app.plugins.LayerController.pcfg.layerDownloads && app.plugins.LayerController.pcfg.layerDownloads.enabled) {
+			clone.find(".lc-overlay-download-menu-btn").show();
+			if (layer.getSource() instanceof ol.source.ImageWMS 
+			|| layer.getSource() instanceof ol.source.TileWMS
+			|| layer.getSource() instanceof ol.source.Vector) {
+				clone.find(".lc-overlay-download-menu-btn").click(function () {
+					var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+					app.plugins.LayerController.downloadOverlayLayer(layerId);
+				});
+			} else {
+				clone.find(".lc-overlay-download-menu-btn").addClass("lc-overlay-btn-disabled");
+				clone.find(".lc-overlay-download-menu-btn").attr("title", "");
+			}
+		}
+
+		// Register layer status handler (ImageWMS / ImageArcGISRest)
+		if (layer.getSource() instanceof ol.source.ImageWMS === true || layer.getSource() instanceof ol.source.ImageArcGISRest === true) {
+			layer.getSource().on("imageloadstart", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().on("imageloadend", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().on("imageloaderror", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+		}
+
+		// Register layer status handler (TileWMS)
+		if (layer.getSource() instanceof ol.source.TileWMS === true) {
+			layer.getSource().on("tileloadstart", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().on("tileloadend", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().on("tileloaderror", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+		}
+		
+		// Register layer status handler (Vector)
+		if (layer.getSource() instanceof ol.source.Vector === true) {
+			layer.getSource().on("featuresloadstart", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().on("featuresloadend", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().on("featuresloaderror", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+		}
+		
+		// Register layer status handler (Vector Cluster)
+		if (layer.getSource() instanceof ol.source.Cluster === true) {
+			layer.getSource().getSource().on("featuresloadstart", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().getSource().on("featuresloadend", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+			layer.getSource().getSource().on("featuresloaderror", function (e) {
+				var layerId = ol.util.getUid(layer);
+				app.plugins.LayerController.showLayerStatus(layerId);
+			});
+		}
+		
+		// Register the layer refresh menu button
+		clone.find(".lc-overlay-refresh-menu-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.refreshLayer(layerId);
+		});
+
+		// Register the layer view metadata menu button
+		clone.find(".lc-overlay-metadata-menu-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.viewLayerMetadata(layerId);
+		});
+
+		// If layer grouping should be displayed
+		if (!app.plugins.LayerController.showLayerGrouping){
+			
+			// Add (prepend) control to overlays fieldset (default behaviour if layer grouping is disabled)
+			app.plugins.LayerController.tabContent.find(".lc-fs-overlays .lc-fs-content").prepend(clone);
+		
+		// If layer grouping should not be displayed
+		} else {
+			
+			// Define th group name
+			var groupName;
+			if (typeof layer.get('group')!== "undefined") {
+				 groupName = layer.get("group");
+			}
+
+			// The case where the user has defined a group name for some layer's but not all in app-config.js
+			if ((typeof layer.get('title')!== "undefined") && app.plugins.LayerController.showLayerGrouping) {
+				if (!groupName) {
+					groupName = "Additional Layers";
+				}
+			}
+			// Check if the groupName is already present in the groups map
+			if (this.groups.has(groupName)) {
+				// Find the HTML div for the group
+				const groupDiv = app.plugins.LayerController.tabContent.find(`.lc-overlay-group:contains(${groupName})`);
+				
+				// Append the clone to this the list corresponding to the above group
+				groupDiv.find("ul").prepend(clone);
+
+				// Update the counter for the corresponding group
+				const header = groupDiv.find(".ui-accordion-header");
+				app.plugins.LayerController.updateOverlayGroupCounter(header);
+				app.plugins.LayerController.reorderOverlayLayers();
+				
+			// Otherwise, create a new group
+			} else {
+				if (typeof layer.get("title") !== "undefined") {					
+					// Add the new group to the groups map
+					this.groups.add(groupName);
+				
+					// Create a div element for the group
+					const groupDiv = $("<div class='lc-overlay-group'></div>");
+					
+					// Append a header to the group
+					groupDiv.append(`<h3 class='lc-overlay-group-header-text'>${groupName}</h3>`);
+					
+					// Append a body div to the group
+					const groupBody = $("<div class='lc-overlay-group-body'></div>");
+				
+					// Append a list element to the body
+					const groupUl = $("<ul class='lc-overlay-group-list'></ul>");
+					groupBody.append(groupUl);
+	
+					// Append the clone as a list element to the ul
+					groupUl.prepend(clone);
+	
+					// Append the group body to the group div
+					groupDiv.append(groupBody);
+					
+					// Append the group div to the layer controller tab
+					if (groupName == "Additional Layers"){
+						// Append to the bottom of the list if the group is Additional Layers
+						app.plugins.LayerController.tabContent.find("#lc-fs-overlay-content").append(groupDiv)
+					}else{
+						app.plugins.LayerController.tabContent.find("#lc-fs-overlay-content").prepend(groupDiv)
+					}
+					
+					app.plugins.LayerController.reorderOverlayLayers();
+	
+					// Initialize the dropdown accordions
+					$(".lc-overlay-group").accordion({
+						collapsible: true,
+						active: false,
+						create: function(event, ui) {
+							// Initialize the counters when the accordions are created
+							$(this).find(".ui-accordion-header").each(function() {
+								$(this).append('<span class="counter"></span>');
+								app.plugins.LayerController.updateOverlayGroupCounter($(this));
+							});
+						},
+						heightStyle: "content",
+					});
+	
+					// Make the overlay layers within each group sortable (so user can change stack order)
+					$(".lc-overlay-group-list").sortable({
+						connectWith: ".lc-overlay-group-list",
+						containment: "#lc-fs-overlay-content",
+						update: function(event, ui) {
+							// When an item is dropped, update the sort order
+							$(".lc-overlay-group").each(function(){
+								$(this).find(".ui-accordion-header").each(function() {
+									app.plugins.LayerController.updateOverlayGroupCounter($(this));
+								});
+						
+							});
+							app.plugins.LayerController.reorderOverlayLayers();
+							rememberState();
+						},
+					});
+				}
+			}
+		}
+		
+		// Show overlays fieldset
+		app.plugins.LayerController.tabContent.find(".lc-fs-overlays").show();
+
+		// Update the layer status
+		app.plugins.LayerController.showLayerStatus(ol.util.getUid(layer));
+	}
+
+	/**
+	 * Function: showOverlayLayerDetails
+	 * @param () none
+	 * @returns () nothing
+	 * Function that shows the selected layer's details
+	 */
+	showOverlayLayerDetails() {
+		// Get the selected layer detail
+		var selectedLayerIndex = this.selectedAddableLayerIndex;
+		var selectedLayer = app.plugins.LayerController.addableLayerStore[selectedLayerIndex];
+
+		// Start the details table
+		var details = "<table><tbody>";
+
+		// Add the title and source if they exist
+		if (selectedLayer.Title) details += "<tr><td class='lc-layer-details-content-td-label'>Title:</td><td>" + selectedLayer.Title + "</td></tr>";
+		if (selectedLayer.sourceName) details += "<tr><td class='lc-layer-details-content-td-label'>Source:</td><td>" + selectedLayer.sourceName + "</td></tr>";
+		if (selectedLayer.layerType) details += "<tr><td class='lc-layer-details-content-td-label'>Type:</td><td>" + selectedLayer.layerType + "</td></tr>";
+
+		// Add keywords if they exist
+		if (selectedLayer.KeywordList) {
+			if (selectedLayer.KeywordList.length > 0) {
+				details += "<tr><td class='lc-layer-details-content-td-label'>Keywords:</td><td>";
+				details += selectedLayer.KeywordList.join(", ");
+				details += "</td></tr>";
+			}
+		}
+
+		// Add the abstract if it exists
+		if (selectedLayer.Abstract) details += "<tr><td class='lc-layer-details-content-td-label'>Abstract:</td><td>" + selectedLayer.Abstract + "</td></tr>";
+
+		// Add details URLs if they exist
+		if (selectedLayer.MetadataURL) {
+			if (selectedLayer.MetadataURL.length > 0) {
+				details += "<tr><td class='lc-layer-details-content-td-label'>Links:</td><td>";
+				$.each(selectedLayer.MetadataURL, function (i, mdUrl) {
+					if (mdUrl.OnlineResource) {
+						details += "<a href='" + mdUrl.OnlineResource + "' target='_blank'>" + mdUrl.OnlineResource + "</a>";
+					}
+				});
+				details += "</td></tr>";
+			}
+		}
+		if (selectedLayer.serviceUrl) details += "<tr><td class='lc-layer-details-content-td-label'>Service URL:</td><td><a href='" + selectedLayer.serviceUrl + "' target='_blank'>" + selectedLayer.serviceUrl + "</a></td></tr>";
+
+		//Complete the details table
+		details += "</tbody></table>";
+
+		// Add the generated table to the display and show it
+		$("#lc-layer-details-content").html(details);
+		$("#lc-layer-details").show();
+	}
+
+	/**
+	 * Function: addOverlayLayer
+	 * @param (integer) addableLayerStore index
+	 * @returns () nothing
+	 * Function that adds a layer to the map using its store index
+	 */
+	addOverlayLayer(index) {
+		// Get the selected layer detail
+		var selectedLayer = app.plugins.LayerController.addableLayerStore[index];
+		if (!selectedLayer) return;
+		if (index === this.selectedAddableLayerIndex) {
+			var selectedStyle = $("input[name='lc-layer-style']:checked").val();
+			if (typeof selectedStyle === "string") selectedLayer = $.extend({}, selectedLayer, { selectedStyle: selectedStyle });
+		}
+		// Contruct the layer
+		var layer = app.plugins.LayerController.createAdditionalSourceLayer(selectedLayer);
+		if (app.plugins.LayerController.showLayerGrouping) layer.set("group","Additional Layers");
+
+
+		// Register the overlay layer with OMBC
+		registerOverlayWithOMBC(layer);
+
+		// Add the layer to the map
+		app.map.addLayer(layer);
+
+		// Set the layer zIndex (by getting the next available zIndex)
+		layer.setZIndex(nextAvailableOverlayLayerZIndex());
+
+		// Add layer as control to layer switcher
+		app.plugins.LayerController.addOverlayLayerControl(layer, true);
+
+		this.clearAddableLayerSelection();
+
+		// Remember application state if available and configured
+		rememberState();
+
+		trackAnalyticsEvent(this.name, "Add Layer", selectedLayer.Title,null);
+	}
+
+	/**
+	 * Function: removeLayer
+	 * @param (integer) layerId
+	 * @returns () nothing
+	 * Function that removes a layer from the map
+	 */
+	removeLayer(layerId) {
+		// Find the layer to remove (by it's ID)
+		var layerToRemove;
+
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (ol.util.getUid(layer) == layerId) {
+				layerToRemove = layer;
+			}
+		});
+
+		if (layerToRemove) trackAnalyticsEvent(this.name, "Remove Layer", layerToRemove.get("title"),null);
+
+		// Loop through the div's that have the layerId attribute and remove them
+		$(".lc-fs-overlays .lc-fs-contentg").children("div").each(function () {
+			if ($(this).attr("layerId") == layerId) {
+				$(this).remove();
+			}
+		});
+	
+		// Remove the layer from the overlay fieldset (if exists)
+		if (!app.plugins.LayerController.showLayerGrouping) {
+			$(".lc-fs-overlays .lc-fs-content").children("div").each(function () {
+				if ($(this).attr("layerId") == layerId) {
+					$(this).remove();
+				}
+			});
+		} else {
+			const overlayId = "#lc-overlay-control-" + layerId;
+			const header = $(overlayId).closest(".lc-overlay-group-body").siblings("h3");
+			$(overlayId).remove(); 
+			app.plugins.LayerController.updateOverlayGroupCounter(header);
+		}
+
+		// Remove the layer from the baselayer fieldset (if exists)
+		$(".lc-fs-baselayers .lc-fs-content").children("div").each(function () {
+			if ($(this).attr("layerId") == layerId) {
+				$(this).remove();
+			}
+		});
+
+		// If layer is a base layer and is turned on when its removed, try to turn on some other base layer
+		if (layerToRemove.get("type") == "base" && layerToRemove.getVisible() === true) {
+			if ($(".lc-fs-baselayers .lc-fs-content").children("div").length > 0) {
+				$(".lc-fs-baselayers .lc-fs-content").children("div").first().find("input").prop("checked", true);
+				$(".lc-fs-baselayers .lc-fs-content").children("div").first().find("input").change()
+			}
+		}
+
+		// Hide overlays fieldset if empty
+		if ($(".lc-fs-overlays .lc-fs-content").children("div").length == 0) {
+			app.plugins.LayerController.tabContent.find(".lc-fs-overlays").hide();
+		}
+
+		// Remove the layer from the map
+		if (layerToRemove) app.map.removeLayer(layerToRemove);
+
+		// Remember application state if available and configured
+		rememberState();
+	}
+
+	/**
+	 * Function: downloadOverlayLayer
+	 * @param (integer) layerId
+	 * @returns () nothing
+	 * Function that issues a request to download an overlay layer
+	 */
+	downloadOverlayLayer(layerId) {
+		// Find the layer to remove
+		var layerToDownload;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (layer.get("type") != "base") {
+				if (ol.util.getUid(layer) == layerId) {
+					layerToDownload = layer;
+				}
+			}
+		});
+
+		// Define the max features that can be downloaded (defaults to 500)
+		var maxFeatures = 500;
+		if (app.plugins.LayerController.pcfg.layerDownloads && app.plugins.LayerController.pcfg.layerDownloads.maxFeatures) {
+			maxFeatures = app.plugins.LayerController.pcfg.layerDownloads.maxFeatures;
+		}
+
+		// Continue if a valid layer was found
+		if (layerToDownload) {
+
+			// ImageWMS layers have a single url in their source, TileWMS have multiple
+			var layerUrl = "";
+			if (layerToDownload.get("source").urls) {
+				layerUrl = layerToDownload.getSource().getUrls()[0];
+			} else {
+				layerUrl = layerToDownload.getSource().getUrl();
+			}
+			
+			// If no layer url is defined, then try getting the vector Source
+			if (!layerUrl && layerToDownload.getSource().layerUrl) {
+				layerUrl = layerToDownload.getSource().layerUrl;
+			}
+			
+			// Finally, if no layer url is defined here, bail
+			if (!layerUrl) {
+				bootbox.dialog({
+					title: "Error",
+					message: "<p class='text-center'>Cannot download layer.  Please contact your administrator.<br></p>",
+					closeButton: true,
+					centerVertical: true
+				});
+				logger("ERROR", "LayerController: Misconfigured layer (no defined layerUrl in layer source)");
+				return;
+			}
+
+			// Get layer name (Image/Tile vs Vector)
+			var layerName;
+			if (layerToDownload.getSource() instanceof ol.source.ImageWMS || layerToDownload.getSource() instanceof ol.source.TileWMS) {
+				$.each(layerToDownload.getSource().getParams(), function (parameterName, parameterValue) {
+					if (parameterName.toUpperCase() == "LAYERS") layerName = parameterValue;
+				});
+			} else {
+				layerName = layerToDownload.getSource().layerName;
+			}
+				
+			// Finally, if no layer name is defined, bail
+			if (!layerName) {
+				bootbox.dialog({
+					title: "Error",
+					message: "<p class='text-center'>Cannot download layer.  Please contact your administrator.<br></p>",
+					closeButton: true,
+					centerVertical: true
+				});
+				logger("ERROR", "LayerController: Misconfigured layer (no defined layerName in layer source)");
+				return;
+			}
+			
+			// Get the WFS output formats and output projections for this layer
+			var exportOutputFormats = layerToDownload.get("exportOutputFormats");
+			var exportOutputProjections = layerToDownload.get("exportOutputProjections");
+			// Load the form
+			$.ajax({
+				type: "GET",
+				url: app.plugins.LayerController.layerDownloaderContentFile
+			}).done(function (response) {
+				// Get the form from the response
+				var lForm = $(response);
+
+				// Populate the export layer input (readonly)
+				lForm.find("#lc-output-layer").val(layerToDownload.get("title"));
+
+				// Populate the export output formats select box
+				$.each(exportOutputFormats, function (exportOutputFormatId, exportOutputFormat) {
+					lForm.find("#lc-output-format").append("<option value='" + exportOutputFormatId + "'>" + exportOutputFormat.name + "</option>");
+				});
+
+				// Populate the export output projections select box
+				$.each(exportOutputProjections, function (index, exportOutputProjection) {
+					lForm.find("#lc-output-projection").append("<option value='" + exportOutputProjection.value + "'>" + exportOutputProjection.name + "</option>");
+				});
+
+				// Register the output format change listener
+				lForm.find("#lc-output-format").on("change", function (e) {
+					lForm.find("#lc-output-projection").prop("disabled", false);
+					var outputFormatId = $(this).val();
+					var outputFormat = exportOutputFormats[outputFormatId];
+					if (outputFormat.requiredSrs) {
+						lForm.find("#lc-output-projection").val(outputFormat.requiredSrs)
+						lForm.find("#lc-output-projection").prop("disabled", true);
+					}
+				});
+				lForm.find("#lc-output-format").change();
+
+				// Define and option the downloader dialog
+				bootbox.dialog({
+					title: "Download Layer",
+					message: lForm,
+					centerVertical: true,
+					buttons: {
+						download: {
+							label: "Download",
+							className: "btn-primary",
+							callback: function (result) {
+								// Get the selected output format
+								var outputFormatId = $("#lc-output-format").val();
+								var outputFormat = exportOutputFormats[outputFormatId];
+
+								// Formulate the request parameters (WFS)
+								if (outputFormat.service.toUpperCase() == "WFS") {
+									// Get selected output projection
+									var outputProjection = $("#lc-output-projection").val();
+	
+									// Get the current map extent (in bbox format for selected output projection)
+									var bbox = app.map.getView().calculateExtent(app.map.getSize());
+									var outputBbox = ol.proj.transformExtent(bbox, app.map.getView().getProjection().getCode(), outputProjection);
+	
+									// Get geometry column
+									var geometryColumn = "GEOMETRY";
+									layerToDownload.getProperties().attributes.forEach(function(attr){
+										if (attr.type == "gml:Geometry") {
+											geometryColumn = attr.name;
+										}
+									})			
+									
+									// Use current map extent as BBOX
+									var cqlFilter = "BBOX("+geometryColumn+","+outputBbox.join(",")+",'"+outputProjection+"')";
+									
+									// Add any existing CQL_FILTERs
+									var cqlFilterStack = layerToDownload.get("cqlFilterStack");
+									var cqlFilterObject = cqlFilterStack;//.CRTreporter;
+									
+									Object.values(cqlFilterObject).forEach((val) => {
+										 cqlFilter += " AND " + val;
+									});
+
+									// Define URL query parameters
+									var urlParameters = {
+										service: "WFS",
+										version: outputFormat.version,
+										request: outputFormat.request,
+										typeNames: layerName,
+										outputFormat: outputFormat.format,
+										srsName: outputProjection,
+										count: maxFeatures, // may be over-ridden by server
+										cql_filter: cqlFilter
+									}
+
+									// Formulate the request parameters (WMS)
+								} else if (outputFormat.service.toUpperCase() == "WMS") {
+									// Get selected output projection
+									var outputProjection = "EPSG:4326";
+	
+									// Get the current map extent (in bbox format for selected output projection)
+									var bbox = app.map.getView().calculateExtent(app.map.getSize());
+									var outputBbox = ol.proj.transformExtent(bbox, app.map.getView().getProjection().getCode(), outputProjection);		
+									// Define URL query parameters
+									var urlParameters = {
+										service: "WMS",
+										version: outputFormat.version,
+										request: outputFormat.request,
+										layers: layerName,
+										format: outputFormat.format,
+										width: 1024,
+										height: 1024,
+										maxFeatures: maxFeatures, // may be over-ridden by server
+										bbox: outputBbox.join(",") + "," + outputProjection	
+									}
+										
+									// Add any existing CQL_FILTERs
+									var cqlFilterStack = layerToDownload.get("cqlFilterStack");
+									if (cqlFilterStack) {
+										var cqlFilterObject = cqlFilterStack;
+										var cqlFilter = "";
+										Object.values(cqlFilterObject).forEach((val) => {
+											 cqlFilter += val + " AND ";
+										});
+										cqlFilter = cqlFilter.slice(0,-5);
+										if (cqlFilter.length > 0) {
+											urlParameters.cql_Filter = cqlFilter;
+										}
+									}
+								} else {
+									logger("ERROR", "LayerController: Unknown Export Type");
+									return;
+								}
+
+								// Add propertyNames option if it exists
+								if (outputFormat.propertyName) {
+									urlParameters.propertyName = outputFormat.propertyName;
+								}
+
+								// Build the request URL (append parameters)
+								var downloadUrl = layerUrl.replace(/\?.*$/, "") + "?" + $.param(urlParameters);
+
+								// Download the file
+								downloadFile(downloadUrl);
+							}
+						}
+					}
+				});
+
+			});
+
+		}
+	}
+
+	/**
+	 * Function: showLayerStatus
+	 * @param (integer) layerId
+	 * @returns () nothing
+	 * Function that shows the layer status (error, loading, nothing)
+	 */
+	showLayerStatus(layerId) {
+		// Get the referenced layer
+		var subjectLayer;
+		$.each(app.map.getLayers().getArray(), function (index, layer) {
+			if (ol.util.getUid(layer) == layerId) {
+				subjectLayer = layer;
+			}
+		});
+
+		// Get the layer stat counts
+		var loadingCount = subjectLayer.get("loadingCount");
+		var loadedCount = subjectLayer.get("loadedCount");
+		var errorCount = subjectLayer.get("errorCount");
+
+		// Determine the layer state
+		var state;
+		if (subjectLayer.getVisible() === true) {
+			if (errorCount > 0) {
+				state = "ERROR";
+			}  else if (subjectLayer.dropped && (loadingCount>0)) {
+				state= "GOOD_ENOUGH";
+			} else if (loadedCount < loadingCount) {
+				state = "LOADING";
+			}
+		}
+
+
+		// Set status accordingly based on state
+		switch (state) {
+			case "ERROR":
+				// Show error icon and hide loading animation
+				$("#lc-overlay-control-"+layerId).find(".lc-overlay-error-btn").show();
+				$("#lc-overlay-control-"+layerId).find(".lc-overlay-working").hide();
+				logger("ERROR", $("#lc-ol-title-" + layerId).html() + " - Layer load error");
+				break;
+
+			case "LOADING":
+				// Hide error icon and show loading animation
+				$("#lc-overlay-control-"+layerId).find(".lc-overlay-error-btn").hide();
+				$("#lc-overlay-control-"+layerId).find(".lc-overlay-working").show();
+				break;
+
+			default:
+				// Hide error icon and loading animation
+				$("#lc-overlay-control-"+layerId).find(".lc-overlay-error-btn").hide();
+				$("#lc-overlay-control-"+layerId).find(".lc-overlay-working").hide();
+				break;
+		}
+	}
+
+	/**
+	 * Function: reorderOverlayLayers
+	 * @param () none
+	 * @returns () nothing
+	 * Function that stacks the overlay layers in the map in accordance to the layer controller order
+	 */
+	reorderOverlayLayers() {
+		// Get the number of managed overlay layers
+		var managedOverlayLayerCount = 0;
+		
+		// Get the list of overlay layers divs
+		var overlayIdList = [];
+
+		// Get the number of managed overlay layers if layer grouping is enabled
+		if (app.plugins.LayerController.showLayerGrouping) {
+			$(".lc-overlay-group-list").each(function(){
+				$(this).children("div").each(function() {
+					overlayIdList.push($(this).attr("layerid"));
+					let thisLayerid = $(this).attr("layerid");
+					// Find that layer in the map and update its group
+					$.each(app.map.getLayers().getArray(), function (index, layer) {
+						if (ol.util.getUid(layer) == thisLayerid) {
+							let elementId = "#lc-ol-title-"+thisLayerid;			
+							let thisGroup = $(elementId).parent().parent().parent().parent().find(".ui-accordion-header").text().replace($(elementId).parent().parent().parent().parent().find(".ui-accordion-header").find(".counter").text(),'');
+							if (typeof layer.get('title') !== "undefined") {
+								layer.set('group', thisGroup);
+							}
+
+						}
+					});		
+				});
+			})
+			
+			$(".lc-overlay-group").each(function(){
+				$(this).find(".ui-accordion-header").each(function() {
+					managedOverlayLayerCount += $(this).next(".ui-accordion-content").find(".lc-overlay-group-list").children().length;
+				});
+			});
+		// Otherwise just get the number of overlay layers when layer grouping is disabled
+		} else {
+			managedOverlayLayerCount += $(".lc-fs-overlays .lc-fs-content").children("div").length;
+			$(".lc-fs-overlays .lc-fs-content").children("div").each(function() {
+				overlayIdList.push($(this).attr("layerid"));
+			});
+		}
+
+		// Calculate the starting point for the zIndex
+		var zIndex = app.StartIndexForOverlayLayers + managedOverlayLayerCount;
+
+		// Loop through the list of overlay layer controls to determine new order
+		overlayIdList.forEach(function (layerId) {
+			
+			// Find that layer in the map and set it's new zIndex
+			$.each(app.map.getLayers().getArray(), function (index, layer) {
+				if (ol.util.getUid(layer) == layerId) {
+					layer.setZIndex(zIndex);
+				}
+			});
+		
+			// Deincrement the zIndex
+			zIndex--;
+		});
+	
+		// Remember application state if available and configured
+		rememberState();
+	}
+
+	/**
+	 * Function: addPlugin
+	 * @param () none
+	 * @returns () nothing
+	 * Function that adds the plugin tab to the sidebar
+	 */
+	addPlugin() {
+		// Define Callback
+		var callback = function (success, tabNav, tabContent) {
+			// Bail if failed
+			if (!success) {
+				logger("ERROR", app.plugins.LayerController.name + ": Plugin failed to initialize");
+				return;
+			}
+
+			// Default style on layer load
+			app.defaultStyle = {
+				Point: new ol.style.Style({
+					color: 'black',
+					fill: new ol.style.Fill({ color: 'black' }),
+					image: new ol.style.Icon({
+						src: 'application/lib/open-iconic-1.1.1/svg/media-record.svg'
+					})
+				}),
+				pointSize: 8,
+				pointSymbol: 'media-record',
+				MultiPoint: new ol.style.Style({
+					color: 'black',
+					fill: new ol.style.Fill({ color: 'black' }),
+					image: new ol.style.Icon({
+						src: 'application/lib/open-iconic-1.1.1/svg/media-record.svg'
+					})
+				}),
+				LineString: new ol.style.Style({
+					stroke: new ol.style.Stroke({
+						color: "black",
+						width: 2
+					})
+				}),
+				MultiLineString: new ol.style.Style({
+					stroke: new ol.style.Stroke({
+						color: "black",
+						width: 2
+					})
+				}),
+				Polygon: new ol.style.Style({
+					stroke: new ol.style.Stroke({
+						color: "black",
+						width: 4
+					}),
+					fill: new ol.style.Fill({
+						color: "#94d2eb"
+					})
+				}),
+				MultiPolygon: new ol.style.Style({
+					stroke: new ol.style.Stroke({
+						color: "black",
+						width: 4
+					}),
+					fill: new ol.style.Fill({
+						color: "#94d2eb"
+					})
+				})
+			};
+
+			// Set class variables
+			app.plugins.LayerController.tabNav = tabNav;
+			app.plugins.LayerController.tabContent = tabContent;
+
+			// Add the base layers in the map to the layer switcher (by zIndex order)
+			var zIndexes = [];
+			$.each(app.map.getLayers().getArray(), function (index, layer) {
+				if (layer.get("title") && layer.get("type") == "base") {
+					var hideFromLayerController = layer.get("hideFromLayerController") ? layer.get("hideFromLayerController") : false;
+					if (hideFromLayerController === false) zIndexes.push(layer.getZIndex());
+				}
+			});
+			zIndexes.sort();
+			$.each(zIndexes, function (index, zIndex) {
+				$.each(app.map.getLayers().getArray(), function (index, layer) {
+					if (zIndex == layer.getZIndex()) {
+						if (layer.get("removable") === true) {
+							app.plugins.LayerController.addBaseLayerControl(layer, true);
+						} else {
+							app.plugins.LayerController.addBaseLayerControl(layer, false);
+						}
+					}
+				});
+			});
+
+			// Add the overlay layers in the map to the layer switcher (by zIndex order)
+			var zIndexes = [];
+			$.each(app.map.getLayers().getArray(), function (index, layer) {
+				if (typeof (layer.get("title") !== "undefined") && layer.get("type") == "overlay") {
+					if (typeof layer.get("group") !== "undefined") {
+						if (layer.get("group").length > 0) {
+							  app.plugins.LayerController.showLayerGrouping = true; // If any layer has a group, show layer grouping
+						}
+					}
+					var hideFromLayerController = layer.get("hideFromLayerController") ? layer.get("hideFromLayerController") : false;
+					if (hideFromLayerController === false) zIndexes.push(layer.getZIndex());
+				}
+			});
+			zIndexes.sort();
+			const visitedLayers = new Set(); // Used to ensure there are no duplicate layers
+			$.each(zIndexes, function (index, zIndex) {
+				$.each(app.map.getLayers().getArray(), function (index, layer) {
+					if (zIndex == layer.getZIndex() && !visitedLayers.has(layer)) {
+						visitedLayers.add(layer);
+						if (layer.get("removable") === true) {
+							app.plugins.LayerController.addOverlayLayerControl(layer, true);
+						} else {
+							app.plugins.LayerController.addOverlayLayerControl(layer, false);
+						}
+					}
+				});
+			});
+
+			if (!app.plugins.LayerController.showLayerGrouping) {
+
+				// Make the overlay layers sortable (so user can change stack order)
+				$(".lc-fs-overlays .lc-fs-content").sortable({
+					update: function (event, ui) {
+						app.plugins.LayerController.reorderOverlayLayers();
+					}
+				});
+			} else{
+				// Change the font size of the dropdown-item if layer
+				// grouping is enabled
+				//$(".dropdown-item").css("font-size", "0.9em");
+			}
+
+			// Register the legend updater for the zoom end event
+			$(app.map).on("moveend", function (e) {
+				$(".lc-fs-overlays .lc-fs-content").children("div").each(function () {
+					var layerId = $(this).attr("layerId");
+					if (layerId) {
+						if ($("#lc-legend-div-" + layerId).css("display") != "none") {
+							app.plugins.LayerController.refreshOverlayLegend(layerId);
+						}
+					}
+				});
+			});
+
+			// If "additionalSources" is configured, show and register the dynamic layer adder fieldset
+			if (app.plugins.LayerController.pcfg.additionalSources) {
+
+				// Show the fieldset
+				app.plugins.LayerController.tabContent.find(".lc-fs-layer-adder").show();
+
+				// Populate the source filter (only useful when more than one source is configured)
+				var sourceNames = [];
+				$.each(app.plugins.LayerController.pcfg.additionalSources, function (index, source) {
+					if (source.name && sourceNames.indexOf(source.name) === -1) sourceNames.push(source.name);
+				});
+				if (sourceNames.length > 1) {
+					$.each(sourceNames, function (index, sourceName) {
+						$("#lc-source-filter").append(new Option(sourceName, sourceName));
+					});
+					$("#lc-source-filter").show();
+				}
+				$("#lc-source-filter").on("change", function () {
+					app.plugins.LayerController.clearAddableLayerSelection();
+					var searchTerm = $("#lc-filter-input").val();
+					app.plugins.LayerController.renderAddableLayers(!!(searchTerm && searchTerm.trim()) || !!$(this).val());
+				});
+
+				// Register the filter input
+				$("#lc-filter-input").on("input", function () {
+					// Clear pending search/filter if another is issued soon after
+					if (app.plugins.LayerController.searchTimer) {
+						clearTimeout(app.plugins.LayerController.searchTimer);
+						app.plugins.LayerController.searchTimer = null;
+					}
+
+					// Wait a tick before executing search/filter
+					app.plugins.LayerController.searchTimer = setTimeout(function () {
+						app.plugins.LayerController.searchForLayers($("#lc-filter-input").val());
+					}, 650);
+				});
+
+				$("#lc-matching-layers").on("click", ".lc-toggle-addable-layer", function () {
+					var controller = app.plugins.LayerController;
+					var index = Number($(this).attr("data-layer-index"));
+					if (controller.selectedAddableLayerIndex === index) {
+						controller.clearAddableLayerSelection();
+					} else {
+						controller.selectAddableLayer(index);
+					}
+				});
+
+				$("#lc-matching-layers").on("click", ".lc-add-addable-layer", function () {
+					var button = $(this);
+					if (button.hasClass("lc-add-addable-layer-added")) return;
+					app.plugins.LayerController.addOverlayLayer(Number(button.attr("data-layer-index")));
+					button.addClass("lc-add-addable-layer-added").prop("disabled", true)
+						.html('<span class="lc-added-check" aria-hidden="true">&#10003;</span> Added!');
+					setTimeout(function () {
+						button.removeClass("lc-add-addable-layer-added").prop("disabled", false).text("Add");
+					}, 1500);
+				});
+
+				// Register the clear filter button
+				$("#lc-clear-filter-btn").on("click", function () {
+					clearTimeout(app.plugins.LayerController.searchTimer);
+					$("#lc-filter-input").val("");
+					app.plugins.LayerController.searchForLayers(null);
+				});
+
+				// Register the right-click on layer list function
+				$("#lc-matching-layers").on("contextmenu", function (e) {
+					e.preventDefault();
+
+					// Allow adding all filtered layers (if count is 75 or less)
+					var filteredCount = app.plugins.LayerController.getSourceFilteredLayerIndexes().length;
+					if (!app.plugins.LayerController.searchForLayersIsWorking && $("#lc-filter-input").val() != "" && filteredCount > 0 && filteredCount <= 75) {
+						$("#lc-filter-input-context-menu").css({
+							display: "block",
+							position: "absolute",
+							top: (e.pageY - 125),
+							left: (e.pageX - 0)
+						}).show();
+					}
+					return;
+
+				});
+				
+				// Hide context menu if anything is clicked
+				$(document).bind("click", function (event) {
+					$("#lc-filter-input-context-menu").hide();
+				});
+
+				// Register the add filtered layers button click
+				$("#lc-add-all-filtered-layers").click(function () {
+					$.each(app.plugins.LayerController.getSourceFilteredLayerIndexes(), function (i, index) {
+						app.plugins.LayerController.addOverlayLayer(index);
+					});
+				});
+
+				// Pre-cache all of the GetCapabilities 
+				app.plugins.LayerController.cacheGetCapabilities();
+
+				// Log success
+				logger("INFO", app.plugins.LayerController.name + ": Plugin successfully loaded");
+			}
+		}
+
+		// Add the tab
+		addSideBarTab(this.tabName, this.tabContentFile, callback);
+
+	}
+}

@@ -1,0 +1,123 @@
+{
+	name: "ChartPlugin_V2",			// Plugin Class Name - DO NOT MODIFY [required]
+	enabled: true,					// Whether plugin is enabled [required]
+	zonePosition: "top-left",			// OPTIONAL map control zone (default: top-left)
+	windowId: "chart-plugin-v2-toolbar",	// OPTIONAL MultiFloatingWindow id
+	windowTitle: "Chart Plugin",			// OPTIONAL MultiFloatingWindow title
+	windowWidth: 1100,				// OPTIONAL MultiFloatingWindow width
+	windowHeight: 740,				// OPTIONAL MultiFloatingWindow height
+	windowLocation: "left",			// OPTIONAL MultiFloatingWindow location
+	maxFeatures: 2000				// OPTIONAL WMS chart limit; spatial analysis WFS page size (not a total limit)
+	defaultChartConfig: {
+				cards: [
+					/* {
+						title: "Webcams by Region",
+						layerTitle: "DriveBC Webcams",
+						// OPTIONAL: chart features from this layer that intersect Map Layer features.
+						// Omit to chart Map Layer directly. X/Y fields must belong to this target layer.
+						// intersectLayerTitle: "Another Layer",
+						chartType: "bar",
+						dimensionField: "region_name",
+						aggregation: "count",
+						topN: 12,
+						"sortMode": "label_asc",
+						"xLabelRotation": 0,
+						"decimalPlaces": 0,
+						"useThousandsSeparator": true,
+						"showDataLabels": true,
+						"colorPalette": "default",
+						"lineTension": 0.15,
+						"nullHandling": "include",
+						"showLegend": false,
+						"showGridlines": true,
+						"filters": []
+					},
+				]
+	}
+}
+
+IMPORTANT: this plugin requires the MultiFloatingWindow plugin also be included in your app-config
+
+LAYOUT:
+Chart settings expand their card and the main builder content as fields/classes
+are added. Content taller than the viewport uses the floating window's main
+scrollbar rather than a nested scrollbar inside a chart's settings.
+
+SPATIAL ANALYSIS:
+In a chart's Edit / Chart Settings, choose Map Layer as the search geometry,
+then choose "Layer to intersect and chart" in Spatial Analysis - Intersect.
+X-Axis and Y-Axis options include fields from both layers, labeled "Map Layer:"
+and "Intersect Layer:". Records use source::field and target::field keys to
+distinguish attributes with the same name. Older unqualified spatial chart fields
+are treated as target fields.
+Each intersecting target feature is one record, even when multiple source
+features intersect it. Source attributes come from the first matching source
+feature in the loaded/selected source order (WMS uses its query sort order).
+Target counts and values are not duplicated by multiple source matches.
+Source values can repeat when one source feature matches multiple target features.
+Choose "None" to return to normal charting.
+Intersection runs only when a layer dropdown changes while an intersect layer
+is selected. Results (including in-flight requests) are reused for chart rendering,
+axis/style changes, opening settings, map movements and Select Tool updates.
+To refresh analysis after changing extent or selection, choose None, then select
+the intersect layer again. Results are not persisted; restored/imported charts
+require selecting the intersect layer again before spatial analysis runs.
+
+If Map Layer has an active Select Tool selection, those selected features are used
+as the search geometry (including an empty selection). Otherwise loaded vector
+features are used; WMS search features are fetched within the current map extent.
+Vector row filters and WMS CQL filters are honored. Vector/cluster targets use
+Turf intersection tests, including point-in-polygon; WMS targets use the Select
+Tool's server-side INTERSECTS filter and projection/axis-order handling.
+SelectTool is required for WMS spatial analysis; Turf is required for joining
+attributes from both layers, including WMS results.
+No buffer is added. Configure buffers with the Select Tool before selecting
+Map Layer features if buffered selection is needed.
+Spatial WMS queries use WFS 2.0 count/startIndex paging to fetch all matching
+features. maxFeatures controls each page size, capped at 500 for spatial queries,
+not the spatial analysis total. Search filters are chunked into at most 10
+geometries and approximately 24 KB of encoded spatial clauses per request.
+A single complex geometry is sent intact (not simplified or clipped).
+Chunks and result pages run sequentially, with a 150 ms pause between chunks.
+Stable WFS feature IDs deduplicate matches across chunks before attribute joining.
+A 502 can still indicate an upstream timeout; a smaller extent/selection can help.
+Servers must support WFS 2.0 paging. Failed, repeated, overlapping or incomplete
+pages produce an error instead of charting partial results.
+DescribeFeatureType supplies a single scalar attribute for explicit sortBy on
+every page, preferring numeric identifiers, then numeric/date fields. Sorting
+all attributes is avoided because Oracle LOB-backed fields can be advertised as
+strings. Layers must permit DescribeFeatureType and expose a sortable attribute.
+For reliable paging, use a unique sortable field. A map layer can set
+spatialSortBy: "MY_UNIQUE_ID A" to explicitly choose its database-safe sort order.
+Geometry and binary fields are never automatically selected for sorting.
+Large analyses take longer and use more browser memory; layer filters and a
+smaller search extent can still improve performance.
+Spatial filter construction, record extraction and matching yield to the browser
+between short work slices. Bounding-box checks skip disjoint geometries before
+exact Turf tests, preserving the first matching source rule. Only the most recent
+page signature is retained; feature IDs still detect overlapping pages.
+Spatial WFS requests preserve the configured source endpoint (including proxy
+routes) and explicitly form-encode POST parameters, matching the Select Tool.
+All WFS operation parameters, including service, version, request, typeNames
+and spatial filters, are supplied together in the POST form body. Conflicting
+operation parameters are removed from the endpoint URL, retaining proxy route
+parameters. Mixing dispatch query parameters with body-only queries is avoided.
+
+The target is saved as intersectLayerId in saved/imported chart configurations.
+App-config default cards can instead use intersectLayerTitle for title resolution.
+
+USAGE: 	app.plugins.ChartPlugin.open(title, labels, data, clickedFunction, width, height, location, openCallback, closeCallback, chartTypes) {
+	 * @param (string) title
+	 * @param ([string]) labels
+	 * @param ([number]) data
+	 * @param (function) clicked Data Point callback - OPTIONAL
+	 * @param (integer) width - OPTIONAL - DEFAULT 300px
+	 * @param (integer) height - IGNORED
+	 * @param (string) location ('left', 'right', 'middle')- OPTIONAL - DEFAULT 'left'
+	 * @param (function) openCallback - IGNORED
+	 * @param (function) closeCallback - OPTIONAL
+	 * @param ([string]) chartTypes - OPTIONAL
+	 * @returns (string) div id of floating window
+
+example:
+app.plugins.ChartPlugin.open("MyChart",["May","June","July"],[56,89,142],myChartClickedFunction,700,0,"left",{},{},["pie","doughnut","bar"]);

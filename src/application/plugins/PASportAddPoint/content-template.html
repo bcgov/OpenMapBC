@@ -1,0 +1,32 @@
+<!-- template for confirming point multifloating window content -->
+<style>
+	
+
+</style>
+
+<div id="dag-addPointDiv" class="container mt-3">
+	
+	<div id="dag-pidLegal" style="display:none">
+		<p>Select PID | Legal Description</p>
+		
+		<form>
+			<select id="dag-addPointSelect" class="form-select form-select-sm"></select>
+		</form>
+	</div>
+	
+	<div id="dag-pidLegalSingle" style="display:none"></div>
+	
+	<div class="modal-body">
+		<div class="bootbox-body">
+			<br>Choose Yes to confirm and send.
+				<span style="display:none" id="dag-add-pt-forDevTech"><br><input type="checkbox" checked="" id="dag-add-pt-launchImport" value="Y"> Launch Import Features.</span>
+				<br>Cancel to quit without sending.
+		</div>
+	</div>
+	
+	<div class="modal-footer">
+		<button id="dag-addPointYes" type="button" class="btn btn-success bootbox-accept">Yes</button>
+		<button id="dag-addPointNo" type="button" class="btn btn-danger bootbox-cancel">Cancel</button>
+	</div>
+	
+</div>

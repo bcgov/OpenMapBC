@@ -1,0 +1,18 @@
+{
+	name: "MultiFloatingWindow",				// Plugin Class Name - DO NOT MODIFY [required]
+	enabled: true						        // Whether plugin is enabled [required]
+}
+
+USAGE: 
+
+	app.plugins.MultiFloatingWindow.open(windowId, windowTitle, windowContent, initialWidth, initialHeight, location, openCallback, closeCallback);
+	
+NOTES:
+
+	width, height, & location are optional
+	location is one of ('left' or 'right')
+	openCallback - function to call when the window is done opening
+	closeCallback - function to call when window is closed
+	Drag a window by its title. Windows stay within the viewport, below the application header.
+	The lock preserves position and size when reopening; it does not prevent dragging.
+	

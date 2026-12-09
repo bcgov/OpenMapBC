@@ -1,0 +1,221 @@
+<style>
+    #fl-legend-container{
+        position: absolute;
+        right: auto;
+        bottom: auto;
+        pointer-events: auto;
+        width: 340px;
+        height: 500px;
+        min-width: min(240px, calc(100% - 24px));
+        min-height: min(180px, calc(100% - 24px));
+        max-width: calc(100% - 24px);
+        max-height: calc(100% - 24px);
+        display: none;
+        flex-direction: column;
+        padding: 0;
+        color: #28465e;
+        background: #fff;
+        border: 1px solid rgba(0, 0, 0, 0.125);
+        z-index: 21;
+        border-radius: 0.3rem;
+        overflow: hidden;
+        font-family: inherit;
+        box-sizing: border-box;
+    }
+    .fl-legend-btn-div {
+        bottom: 40px;
+        left: 6px;
+    }
+    #fl-legend-container .fl-legend-header{
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        min-height: 36px;
+        width: 100%;
+        padding: 10px 36px 10px 10px;
+        border-bottom: 1px solid silver;
+        box-sizing: border-box;
+        color: #fff;
+        background: #0c315b;
+        border-radius: 0;
+        cursor: move;
+        touch-action: none;
+        user-select: none;
+    }
+    #fl-legend-container .ui-resizable-handle{
+        touch-action: none;
+    }
+    #fl-legend-container .ui-resizable-se{
+        background-image: none;
+        z-index: 91;
+        right: 0;
+        bottom: 0;
+    }
+    #fl-legend-container .fl-legend-resize-symbol{
+        position: absolute;
+        display: block;
+        right: 0;
+        bottom: 0;
+        width: 16px;
+        height: 16px;
+        overflow: hidden;
+        resize: both;
+        pointer-events: none;
+    }
+    @media (pointer: coarse){
+        #fl-legend-container .ui-resizable-e{
+            width: 14px;
+            right: 0;
+        }
+        #fl-legend-container .ui-resizable-s{
+            height: 14px;
+            bottom: 0;
+        }
+        #fl-legend-container .ui-resizable-se{
+            width: 28px;
+            height: 28px;
+            right: 0;
+            bottom: 0;
+        }
+    }
+    #fl-legend-container .fl-legend-header-icon{
+        width: 18px;
+        height: 18px;
+        flex: 0 0 auto;
+    }
+    #fl-legend-container .fl-legend-header-text{
+        flex: 1;
+        margin: 0;
+        font-size: 13px;
+        font-weight: bold;
+        line-height: 1.5;
+        white-space: nowrap;
+        overflow: hidden;
+        color: inherit;
+    }
+    #fl-legend-container .fl-legend-header button{
+        position: absolute;
+        display: block;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: silver;
+        font-size: 12px;
+        font-weight: normal;
+        line-height: 1.5;
+        cursor: pointer;
+    }
+    #fl-legend-container .fl-legend-header button:hover{
+        color: #808080;
+    }
+    #fl-legend-container .fl-lock-btn{
+        top: 4px;
+        right: 24px;
+    }
+    #fl-legend-container .fl-lock-btn-locked{
+        color: red;
+    }
+    #fl-legend-container .fl-legend-exit-btn{
+        top: 3px;
+        right: 5px;
+    }
+    #fl-legend-body{
+        flex: 1 1 auto;
+        min-height: 0;
+        margin-bottom: 14px;
+        padding: 0 10px 6px;
+        overflow: auto;
+        overscroll-behavior: contain;
+        border-radius: 0;
+    }
+    #fl-legend-container .fl-legend-group{
+        margin: 0;
+        padding: 8px 0 2px;
+        color: #63717b;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        overflow-wrap: anywhere;
+    }
+    #fl-legend-container .fl-legend-image-container{
+        padding: 0;
+        border-bottom: 1px solid #e4ebf2;
+    }
+    #fl-legend-container .fl-legend-image-container:last-child{
+        border-bottom: 0;
+    }
+    #fl-legend-container .fl-legend-body-text{
+        margin: 0;
+        min-height: 23px;
+        padding: 1px 0 0;
+        box-sizing: border-box;
+        color: #28465e;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1.75;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+    #fl-legend-container summary::marker{
+        color: #47647a;
+        font-size: 12px;
+    }
+    #fl-legend-container summary:focus-visible,
+    #fl-legend-container button:focus-visible{
+        outline: 2px solid #2185d0;
+        outline-offset: 3px;
+    }
+    #fl-legend-container .fl-legend-symbols{
+        padding: 4px 0 0 14px;
+        overflow-x: auto;
+    }
+    #fl-legend-container details:not([open]) > .fl-legend-symbols{
+        display: none;
+    }
+    #fl-legend-container .fl-legend-body-img{
+        display: block;
+    }
+    #fl-legend-container .fl-legend-swatch-row{
+        display: flex;
+        align-items: center;
+        min-height: 22px;
+    }
+    #fl-legend-container .fl-legend-swatch{
+        flex: 0 0 auto;
+        margin: 1px 8px 1px 0;
+    }
+    #fl-legend-container .fl-legend-body-error{
+        text-align: center;
+        color: #63717b;
+        font-size: 14px;
+        padding-top: 12px;
+    }
+</style>
+
+<div class="fl-legend-btn-div ol-control" id="fl-legend-btn-div" title="Legend">
+    <button id="fl-legend-btn">L</button>
+</div>
+
+<div class="fl-legend-container" id="fl-legend-container" data-window-state="unlocked" role="region" aria-labelledby="fl-legend-header-text">
+    <div class="fl-legend-header" id="fl-legend-header">
+        <svg class="fl-legend-header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"></path>
+        </svg>
+        <h4 class="fl-legend-header-text" id="fl-legend-header-text">Map Legend</h4>
+        <button type="button" class="fl-lock-btn" title="Keep window position and size" aria-label="Keep window position and size" aria-pressed="false"><span class="oi oi-lock-unlocked" aria-hidden="true"></span></button>
+        <button type="button" class="fl-legend-exit-btn" id="fl-legend-exit-btn" title="Close legend" aria-label="Close legend"><span class="oi oi-x" aria-hidden="true"></span></button>
+    </div>
+
+    <div class="fl-legend-body" id="fl-legend-body">
+       
+    </div>
+    <div class="ui-resizable-handle ui-resizable-se">
+        <span class="fl-legend-resize-symbol" aria-hidden="true"></span>
+    </div>
+    
+</div>

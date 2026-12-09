@@ -1,0 +1,520 @@
+<style>
+	.le-with-chevron[aria-expanded='true'] span {
+		display: block;
+		transform: rotate(180deg) !important;
+	}
+	.le-instructions {
+		font-size: 13px;
+		font-style: italic;
+	}
+	.le-instructions ul {
+		margin-top: 5px;
+		list-style: square inside url('data:image/gif;base64,R0lGODlhBQAKAIABAAAAAP///yH5BAEAAAEALAAAAAAFAAoAAAIIjI+ZwKwPUQEAOw==');
+		padding-left: 1.2em;
+		list-style-position: outside;
+	}
+	#le-attribute-form {
+		display: none;
+		margin: 10px 0 25px 0;
+	}
+	#le-attribute-form legend {
+		float: none;
+		font-size: 14px;
+		font-weight: bold;
+		margin-bottom: 0px;
+	}
+	#le-feature-action-btn-container {
+		position: absolute;
+		bottom: 12px;
+		z-index: 20;
+		width: 100%;
+		text-align: center;
+	}
+	#le-feature-action-btn-container button {
+		width: 125px;
+	}
+	.le-attr-input-changed {
+		background-color: pink !important;
+	}
+	.le-feature-selector-list {
+		min-height: 130px;
+	}
+	.le-feature-selector-input-group {
+		align-items: flex-start;
+	}
+	.le-feature-selector-controls {
+		min-width: 0;
+	}
+	.le-feature-selector-value-container {
+		position: relative;
+	}
+	.le-feature-selector-details {
+		position: relative;
+	}
+	.le-feature-selector-details > summary {
+		list-style: none;
+	}
+	.le-feature-selector-details > summary::-webkit-details-marker {
+		display: none;
+	}
+	.le-feature-selector-toggle {
+		cursor: pointer;
+		user-select: none;
+		min-height: calc(1.5em + .75rem + 2px);
+	}
+	.le-feature-selector-toggle.disabled {
+		pointer-events: none;
+		background-color: #e9ecef;
+		opacity: 1;
+	}
+	.le-feature-selector-summary-wrap {
+		min-width: 0;
+		flex: 1 1 auto;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.le-feature-selector-details[open] .le-feature-selector-chevron {
+		transform: rotate(180deg);
+	}
+	.le-feature-selector-list {
+		position: absolute;
+		top: calc(100% + 4px);
+		left: 0;
+		right: 0;
+		z-index: 20;
+		background: #fff;
+		border: 1px solid #ced4da;
+		border-radius: .375rem;
+		box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .15);
+		max-height: 280px;
+		overflow-y: auto;
+		padding: 8px 12px;
+	}
+	.le-feature-selector-list .form-check {
+		margin-bottom: 4px;
+	}
+	.le-feature-selector-list .form-check:last-child {
+		margin-bottom: 0;
+	}
+	.le-feature-selector-option {
+		display: flex;
+		gap: 8px;
+		align-items: flex-start;
+	}
+	.le-feature-selector-label-wrap {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.le-feature-selector-image-link {
+		display: inline-block;
+		max-width: 180px;
+	}
+	.le-feature-selector-image {
+		display: block;
+		width: 100%;
+		height: auto;
+		border-radius: 4px;
+		border: 1px solid #ced4da;
+	}
+	.le-feature-selector-clear-btn {
+		flex: 0 0 auto;
+		margin-top: 0;
+		white-space: nowrap;
+		align-self: center;
+	}
+	.le-attr-input-label {
+		width: 140px;
+		white-space:pre-wrap;
+		text-align: right;
+		align-items: normal;
+	}
+	#le-digitize-toolbar {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		align-items: center;
+		pointer-events: auto;
+		z-index: 1000;
+		position: relative;
+	}
+	#le-digitize-toolbar.ol-control {
+		background: transparent;
+		border-radius: 0;
+		padding: 0;
+		box-shadow: none;
+		overflow: visible;
+	}
+	.le-edit-btn:hover,
+	.le-edit-btn:focus {
+		color: #ffffff;
+		-webkit-text-fill-color: #ffffff;
+		background: linear-gradient(160deg, rgba(34, 104, 214, 0.95), rgba(18, 72, 156, 0.92));
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 6px 16px rgba(10, 32, 73, 0.35);
+		transform: translateY(-1px);
+		outline: none;
+	}
+	.le-edit-btn-grp {
+		display: flex;
+		flex-direction: column;
+		border-radius: 12px;
+		border: 1px solid rgba(255, 255, 255, 0.22);
+		background-color: rgba(255, 255, 255, 0.16);
+		overflow: hidden;
+	}
+	.le-edit-btn-grp.master {
+		width: fit-content;
+	}
+	.le-edit-btn-grp.in {
+		display: flex;
+	}
+	.le-edit-btn-grp.out {
+		display: none;
+	}
+	.le-edit-btn-grp.hidden {
+		transform: translateY(18px);
+	}
+	
+	.le-edit-btn.active,
+	.le-edit-btn.active:hover,
+	.le-edit-btn.active:focus {
+		background: rgba(220, 100, 0, 0.9);
+		transition: none;
+	}
+	.le-edit-btn {
+		display: flex;
+		line-height: 1;
+		color: #f6f9ff;
+		-webkit-text-fill-color: #f6f9ff;
+		border-radius: 0;
+		background: linear-gradient(160deg, rgba(18, 72, 156, 0.9), rgba(13, 50, 110, 0.88));
+		position: relative;
+		border: 1px solid rgba(255, 255, 255, 0.28);
+		width: 32px;
+		height: 32px;
+		z-index: 10000000000;
+		justify-content: center;
+		align-items: center;
+		cursor: pointer;
+		font-size: 16px;
+		font-weight: 600;
+		transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+	}
+	.le-edit-btn:focus-visible {
+		outline: 2px solid rgba(255, 255, 255, 0.9);
+		outline-offset: -2px;
+	}
+	.le-edit-btn-grp .le-edit-btn:first-child {
+		border-top-left-radius: 8px;
+		border-top-right-radius: 8px;
+	}
+	.le-edit-btn-grp .le-edit-btn:last-child {
+		border-bottom-left-radius: 8px;
+		border-bottom-right-radius: 8px;
+	}
+	.le-edit-btn-grp .le-edit-btn:first-child:last-child {
+		border-radius: 8px;
+	}
+	@media only screen and (max-width: 768px) {
+		.le-edit-btn {
+			width: 32px;
+			height: 32px;
+		}
+	}	
+	.le-edit-btn.disabled {
+		background: linear-gradient(160deg, rgba(94, 106, 126, 0.55), rgba(67, 78, 96, 0.55));
+		color: rgba(255, 255, 255, 0.75);
+		box-shadow: none;
+	}
+	.le-edit-btn-img {
+		position: absolute;
+		width: 18px;
+		height: 18px;
+		z-index: 10000000000;
+	}
+	#le-copying-container {
+		margin: 16px 0 20px 0;
+		padding: 10px;
+		border: 1px solid rgba(13, 50, 110, 0.12);
+		border-radius: 10px;
+		background: rgba(18, 72, 156, 0.04);
+		display: none;
+	}
+	#le-copying-container .le-copying-header {
+		font-size: 14px;
+		font-weight: 700;
+		margin: 0 0 8px 0;
+	}
+	#le-copying-container .accordion-button,
+	#le-copying-container .accordion-body,
+	#le-copying-container .accordion-body .btn {
+		font-size: .875rem;
+	}
+	#le-copying-container .accordion-item {
+		margin-bottom: 8px;
+	}
+	#le-copying-container .accordion-item:last-child {
+		margin-bottom: 0;
+	}
+	#le-copying-container .features {
+		display: flex;
+		font-size: 15px;
+		font-weight: 400;
+		cursor: pointer;
+	}
+	#le-copying-container .features i.oi {
+		font-size: 12px;
+		margin-right: 0.5rem;
+	}
+	#le-copying-container .number {
+		color: white;
+	}
+	#le-copying-container .title,.number {
+		pointer-events: none;
+	}
+	#le-copying-container .features:hover {
+		background-color: aquamarine;
+	}
+	.le-textarea-surround {
+		padding: 3px 6px !important;
+	}
+	.le-textarea-surround textarea {
+		border: none;
+		height: 100px;
+		width: 100%;
+	}
+	.le-htmleditor-surround {
+		height: unset!important;
+		padding: 0px!important;
+		border: 0px!important;
+	}
+	#le-editable-feature-select-count {
+		z-index: 5;
+	}
+	.le-attribute-form-header{
+		display: flex;
+		justify-content: space-between;
+		padding-bottom: 10px;
+		margin-top: -5px;
+		align-items: center;
+	}
+	#le-attribute-form-close-button{
+		width: .4em;
+    	height: .4em;
+	}
+	
+	#le-comment-input-container{
+		margin-top: -45px;
+    	margin-left: 140px;
+		font-size: .875rem;
+	}
+	#le-add-comment{
+		margin-left: 140px;
+		font-size: .875rem;
+	}
+	#le-comment-entry{
+		width: auto;
+    	margin-left: 140px;
+		font-size: .875rem;
+		resize: none; /* Prevent manual resizing */
+		overflow: hidden; /* Hide overflow */
+	}
+	#le-add-feature-btn{
+		margin-top: 10px;
+	}
+
+
+
+
+</style>
+
+<script>
+	// Automatically adjust the height of the comment entry box
+	document.addEventListener('input', function (event) {
+		if (event.target.id === 'le-comment-entry') {
+			event.target.style.height = 'auto'; // Reset height
+			event.target.style.height = event.target.scrollHeight + 'px'; // Adjust to content
+		}
+	});
+</script>
+
+<!-- Instructions -->
+<div class="mb-3">
+	<a tabindex="-1" data-bs-toggle="collapse" id="le-instructions-btn" href="#le-intructions-panel" role="button" aria-expanded="false" aria-controls="le-intructions-panel" class="btn btn-sm btn-light btn-block col-12 shadow-sm le-with-chevron">
+		<p class="d-flex align-items-center justify-content-between mb-0">Instructions<span class="oi oi-chevron-bottom"></span></p>
+	</a>
+	<div id="le-intructions-panel" class="collapse shadow-sm">
+		<div class="card">
+			<div class="card-body le-instructions">
+				<b>To edit a layer:</b>
+				<ul>
+					<li>Select an 'Editable layer' from the dropdown</li>
+					<li>Use the editing tools that appear on the right of the map to add, edit, and delete features</li>
+
+				</ul>
+				
+				<b>Hints:</b>
+				<ul>
+					<!-- <li>Hold down the Ctrl key (Cmd key on a Mac) with the Copy Feature tool to draw a box for selecting multiple features to copy</li> -->
+					<!-- <li>Hold down the Shift key with the Modify Feature tool to select multiple features to edit—this preserves topology for adjacent features, such as property boundaries</li> -->
+					<li>Press the M key while modifying a feature to toggle move mode, then drag the feature and use Save Changes or Discard Changes to confirm the move</li>
+					<li>Hold down the Shift key when drawing lines or polygons for free-hand drawing, rather than clicking vertices</li>
+					<li>Alt key + Click when modifying a line or polygon to remove a vertex</li>
+					<li>Use Remove Section on a multipart feature, then click a part on the map to remove that entire geometry section</li>
+					<li>When geometry is selected in the toolbar, Ctrl key will initiate multi-geometry mode, keying Ctrl again will save the features drawn</li>
+				</ul>
+			</div>
+		</div>
+	</div>
+</div>
+
+<!-- Editable Layer Selector -->
+<div class="input-group input-group-sm mb-3" id="le-editable-layer-input-group">
+	<span class="input-group-text">Editable Layer</span>
+	<select id="le-editable-layer-select" class="form-select form-select-sm"></select>
+</div>
+
+<ul id="le-copying-container" class="list-group"></ul>
+
+<!-- Editable Feature Selector -->
+<div class="input-group input-group-sm mb-1" style="display:none;" id="le-editable-feature-input-group">
+	<span class="input-group-text">Editable Feature</span>
+	<input type="text" id="le-editable-feature-input" class="form-control form-control-sm" placeholder="Search...">
+	<select id="le-editable-feature-select" class="form-select form-select-sm"></select>
+	<span id="le-editable-feature-select-count" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-warning text-dark"></span>
+</div>
+
+<button id="le-add-feature-btn" class="btn btn-sm btn-success" type="button" style="display:none;" title="Add new record">Create New Record</button>
+
+
+<!-- Attribute Editing Form -->
+<fieldset id="le-attribute-form" class="border p-2" style="display:none;">
+	<div class="le-attribute-form-header">
+		<legend class="w-auto">Feature Attributes</legend>
+		
+		<div class="le-attribute-form-header-buttons">
+			<button id="le-zoom-to-button" type="button" class="btn btn-light btn-sm" title="Zoom to Feature" style="width: 40px; height: 40px;">
+				<span class="oi oi-magnifying-glass"></span>
+			</button>
+			<button id="le-email-button" type="button" class="btn btn-light btn-sm" title="Send Email" style="width: 40px; height: 40px; display: none;">
+				<span class="oi oi-envelope-open"></span>
+			</button>
+			<button id="le-delete-button" type="button" class="btn btn-light btn-sm" title="Delete a Feature" style="width: 40px; height: 40px; display: none;">
+				<span class="oi oi-trash"></span>
+			</button>
+			<button id="le-attribute-form-close-button" type="button" class="btn btn-light btn-sm" title="Close" style="width: 40px; height: 40px;">
+				<span class="oi oi-x"></span>
+			</button>
+		</div>
+		
+	</div>
+
+	<!-- Inputs will be added here dynamically -->
+</fieldset>
+
+<!-- Attribute Input Template - Text (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-text" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<input type="text" class="le-form-input form-control" />
+</div>
+
+<!-- Attribute Input Template - Text Area (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-textarea" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<div class="le-textarea-surround form-control">
+		<textarea class="le-form-input"></textarea>
+	</div>
+</div>
+
+<!-- Attribute Input Template - HTML Editor (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-htmleditor" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<div class="le-htmleditor-surround form-control">
+		<textarea class="le-form-input"></textarea>
+	</div>
+</div>
+
+<!-- Attribute Input Template - Option (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-option" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<select class="le-form-input form-select form-select-sm"></select>
+</div>
+
+<!-- Attribute Input Template - Number (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-number" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<input type="number" class="le-form-input form-control" />
+</div>
+
+<!-- Attribute Input Template - Comment Input (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-comment-input" style="display:none;">
+    <span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+    <div class="d-flex flex-column w-100">
+        <div class="le-comment-display le-attr-input-div mb-1" id="le-comment-input-container"></div>
+        <div class="le-comment-entry-container"></div>
+		<textarea class="form-control mb-1" autocomplete="off" id="le-comment-entry" placeholder="Enter comment"></textarea>
+        <button class="btn btn-primary btn-sm le-add-comment" id="le-add-comment" style="margin-bottom: 10px;">Add</button>
+    </div>
+</div>
+
+<!-- Attribute Input Template - Date & Time (hidden) -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-datetime" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<input type="datetime-local" class="le-form-input form-control" />
+</div>
+
+<!-- Attribute Input Template - Date Only -->
+<div class="input-group input-group-sm mb-1 le-attr-input-div le-attr-input-template-date" style="display:none;">
+	<span class="input-group-text border-0 bg-transparent justify-content-end le-attr-input-label"></span>
+	<input type="date" class="le-form-input form-control" />
+</div>
+
+
+
+<!-- Editor Toolbar -->
+<div id="le-digitize-toolbar" class="ombc-zone-control ol-control">
+
+	<div id="le-digitize-toolbar-add-geometry" class='le-edit-btn-grp hide hidden out'>
+		<div class='le-edit-btn' data-action='point' style='margin-bottom:1px;' title='Add a Point'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/icons-v3/point-editor.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;">
+		</div>
+		<div class='le-edit-btn' data-action='linestring' style='margin-bottom:1px;' title='Add a Line'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/icons-v3/line-editor.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;">
+		</div>
+		<div class='le-edit-btn' data-action='polygon' title='Add a Polygon'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/icons-v3/polygon-editor.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;">
+		</div>
+	</div>
+
+	<div id="le-digitize-toolbar-modify" class='le-edit-btn-grp hide hidden out'>
+		<div class='le-edit-btn' data-action='modify' style='margin-bottom:1px;' title='Select/Modify a Feature'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/icons-v3/tabler--edit.svg">
+		</div>
+		<div class='le-edit-btn' data-action='remove-section' style='margin-bottom:1px; display:none;' title='Remove a geometry section from a multipart feature'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/icons-v3/multi-geom-delete.svg" style="filter: invert(1); width: 30px; height: 30px;">
+		</div>
+	</div>
+
+	<div id="le-digitize-toolbar-functions" class='le-edit-btn-grp hide hidden out'>
+		<div class='le-edit-btn' data-action='copy' style='margin-bottom:1px;' title='Copy a Feature'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/copy-paste-2.svg">
+		</div>
+		<div class='le-edit-btn' data-action='replace-geometry' style='margin-bottom:1px; display:none;' title='Replace selected feature geometry from map feature'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/copy-paste-2.svg">
+		</div>
+		<div class='le-edit-btn' data-action='snap' title='Snapping to features on map'>
+			<img class='le-edit-btn-img' src="application/plugins/LayerEditor/img/snapping-2.svg">
+		</div>
+	</div>
+	
+</div>
+
+<!-- Save/discard changes buttons -->
+<div id="le-feature-action-btn-container" class="gap-2">
+	<button id="le-discard-changes-btn" class="btn btn-sm btn-warning" type="button" style="display:none;">Discard Changes</button>
+	<button id="le-save-changes-btn" class="btn btn-sm btn-success" type="button" style="display:none;">Save Changes</button>
+	<button id="le-delete-features-btn" class="btn btn-sm btn-danger" type="button" style="display:none;">Delete Features</button>
+	<button id="le-canceldelete-features-btn" class="btn btn-sm btn-warning" type="button" style="display:none;">Cancel</button>
+</div>
+

@@ -1,0 +1,251 @@
+<style>
+  #le-markup-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: center;
+    pointer-events: auto;
+    z-index: 1000;
+    position: relative;
+  }
+  #le-markup-toolbar.ol-control {
+    background: transparent;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .le-markup-btn-grp {
+    display: flex;
+    flex-direction: column;
+    border-radius: 12px;
+    overflow: visible;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background-color: rgba(255, 255, 255, 0.16);
+  }
+  .le-markup-btn-grp.master {
+    width: fit-content;
+  }
+  .le-markup-btn-grp.in {
+    display: flex;
+  }
+  .le-markup-btn-grp.out {
+    display: none;
+  }
+  .le-markup-btn-grp.hidden {
+    transform: translateY(18px);
+  }
+
+  .le-markup-btn {
+    display: flex;
+    width: 32px;
+    height: 32px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: linear-gradient(160deg, rgba(18, 72, 156, 0.9), rgba(13, 50, 110, 0.88));
+    color: #f6f9ff;
+    -webkit-text-fill-color: #f6f9ff;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+    position: relative;
+    cursor: pointer;
+    justify-content: center;
+    align-items: center;
+  }
+  .le-markup-btn:hover,
+  .le-markup-btn:focus {
+    color: #ffffff;
+    -webkit-text-fill-color: #ffffff;
+    background: linear-gradient(160deg, rgba(34, 104, 214, 0.95), rgba(18, 72, 156, 0.92));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 6px 16px rgba(10, 32, 73, 0.35);
+    transform: translateY(-1px);
+    outline: none;
+  }
+  .le-markup-btn.active,
+  .le-markup-btn.active:hover,
+  .le-markup-btn.active:focus {
+    background: rgba(220, 100, 0, 0.9);
+    transition: none;
+  }
+  .le-markup-btn-grp .le-markup-btn:first-child {
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+  }
+  .le-markup-btn-grp .le-markup-btn:last-child {
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+  }
+  .le-markup-btn-grp .le-markup-btn:first-child:last-child {
+    border-radius: 8px;
+  }
+
+  #sidebar {
+    z-index: 1;
+  }
+  .le-markup-btn-img {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    /* z-index: 10000000000; */
+  }
+  .le-markup-text-input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 250px;
+    height: 36px;
+    margin-top: -18px;
+    z-index: 10000000000;
+    background-color: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 1em;
+    font-family: "Roboto", sans-serif;
+    font-weight: 300;
+    text-align: left;
+    line-height: 1.5em;
+    border-radius: 20px;
+    padding: 10px;
+    box-sizing: border-box;
+    outline: none;
+    border: solid;
+    border-width: 2px;
+    border-color: rgba(255, 255, 255, 0.4);
+  }
+  .colorPickSelector {
+    border-radius: 5px;
+    width: 36px;
+    height: 36px;
+    cursor: pointer;
+    transition: all linear 0.2s;
+  }
+  .colorPickSelector:hover {
+    transform: scale(1.1);
+  }
+
+  /* Keep ColorPick labels readable when injected inside toolbar buttons. */
+  #le-markup-toolbar #colorPick span {
+    color: #7b8794;
+    -webkit-text-fill-color: #7b8794;
+  }
+
+  .font-pallet {
+    display: none;
+    position: absolute;
+    width: 120px;
+    /* height: 200px; */
+    z-index: 999;
+    background: rgba(255, 255, 255, 0.85);
+    border-radius: 5px;
+    box-sizing: content-box;
+    /* margin: -10px 0 0 8px; */
+  }
+  .pallet-symbols {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr 1fr;
+    grid-row-gap: 10px;
+    grid-column-gap: 5px;
+    transform: scale(1);
+    margin: 10px;
+  }
+
+  .width,
+  .point-font {
+    position: absolute;
+    top: 35px;
+    left: 45px;
+  }
+
+  .pallet-symbols .pallet-btn {
+    transition: all 0.2s ease;
+    transform: scale(1);
+  }
+  .pallet-symbols .pallet-btn:hover {
+    transform: scale(1.2);
+  }
+</style>
+<div id="le-markup-toolbar">
+  <div class="le-markup-btn-grp master">
+    <div
+      class="le-markup-btn master"
+      data-action="activate"
+      style="margin-bottom: 1px"
+      title="Markup Tools"
+    >
+      <img src="application/plugins/Markup/img/Markup-Toolbar.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;" />
+    </div>
+  </div>
+
+  <div class="le-markup-btn-grp hide hidden out">
+    <div class="le-markup-btn" data-action="Point" title="Draw a Point">
+      <img src="application/plugins/Markup/img/point-markup.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;" />
+    </div>
+    <div
+      class="le-markup-btn"
+      data-action="LineString"
+      style="margin-bottom: 1px"
+      title="Draw a Line"
+    >
+      <img src="application/plugins/Markup/img/line-markup.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;" />
+    </div>
+    <div class="le-markup-btn" data-action="Polygon" title="Draw a Polygon">
+      <img src="application/plugins/Markup/img/polygon-markup.svg" style="width: 30px; height: 25px; filter: invert(1); pointer-events: none;" />
+    </div>
+    <div class="le-markup-btn" data-action="Text" title="Add Text">T</div>
+  </div>
+
+  <!-- Marker Style Controls -->
+  <div class="le-markup-btn-grp hide hidden out">
+    <div
+      class="le-markup-btn"
+      data-action="Colour"
+      style="margin-bottom: 1px"
+      title="Change Colour"
+    ></div>
+
+    <div
+      class="le-markup-btn"
+      data-action="Size"
+      style="margin-bottom: 1px"
+      title="Change Size"
+      contenteditable="true"
+    >
+      1
+    </div>
+  </div>
+
+  <div class="le-markup-btn-grp hide hidden out">
+    <div class="le-markup-btn" data-action="Download" title="Download Markup">
+      <div
+        style="
+          margin-bottom: 1px;
+          background-image: url('application/plugins/Markup/img/data-transfer-download.svg');
+          background-origin: content-box;
+          background-position: center;
+          background-repeat: no-repeat;
+          pointer-events: none;
+          width: 100%;
+          height: 100%;
+          filter: invert(1); /* Invert the colors */
+          transform: scale(1.7); /* Scale the image */
+        "
+      ></div>
+    </div>
+
+    <div class="le-markup-btn" data-action="Delete" title="Remove Markup">
+      <img
+        class="le-markup-btn-img"
+        src="application/plugins/Markup/img/delete-icon.svg"
+      />
+    </div>
+  </div>
+
+  <!-- Symbol-->
+  <div class="widget point-font">
+    <div class="symbol-widget">
+      <div class="font-pallet">
+        <div class="pallet-symbols"></div>
+      </div>
+    </div>
+  </div>
+</div>

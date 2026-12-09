@@ -1,0 +1,11 @@
+{
+	name: "FloatingLegend",				// Plugin Class Name - DO NOT MODIFY [required]
+	enabled: true,						// Whether plugin is enabled [required]
+	filteredLayers: []					// Layer titles to be specifically displayed (Use empty array to show all layers)
+	// Click a layer heading to collapse/expand its active style symbols.
+	// Collapsed sections stay collapsed during refreshes and when reopening the window.
+	// Layer group names, when present, are displayed as section headings.
+	// Resize the right/bottom edges within the map without moving the header.
+	// On touchscreens, drag the header to move or the bottom-right grip to resize.
+	// Locking preserves the window position and size when reopening.
+}

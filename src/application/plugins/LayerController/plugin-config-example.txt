@@ -1,0 +1,43 @@
+{
+	name: "LayerController",			// Plugin Class Name - DO NOT MODIFY [required]
+	tabName: "Layers",					// Tab name [required]
+	enabled: true,						// Whether plugin is enabled [required]
+	group: "Group A",					// Give a group name to the layer. This option will enable an alternate layer controller design.
+	testLayer: false,	                // Automatically display a test layer... For styling development
+	styler: false,                      // Show the styler for vector layers
+	layerDownloads: {					// Whether plugin should allow layer download (depends also on source server) [optional]
+		enabled: true,
+		maxFeatures: 500
+	},
+	// Set grouping on a source to place all of its layers in that group.
+	// Without grouping, the layer adder groups schema-qualified names by schema (WHSE_WILDLIFE_MANAGEMENT -> WILDLIFE MANAGEMENT).
+	// Other names use their namespace, source name, or "Other Layers". Search also matches group names.
+	// WMS layers advertising multiple styles offer a style picker with legend previews before adding.
+	// Added WMS imagery uses anonymous CORS (use-credentials when withCredentials is true)
+	// so Export Image can encode it. The WMS server must allow that CORS mode.
+	// Click a layer name to toggle its inline style and metadata accordion; the row's Add button adds it.
+	// WMS layers show a Style picker in the Modify Layer Properties dialog when the matching additional source advertises multiple styles.
+	// Backgrounds render as thumbnail cards. Thumbnail lookup order:
+	//   1. "thumbnailUrl" property on the base layer in app-config.js
+	//   2. application/img/basemaps/<layer title>.png (e.g. "ESRI Imagery" -> "ESRI Imagery.png")
+	//   3. An automatic tile/WMS preview (XYZ, TileWMS and ImageWMS base layers)
+	//   4. application/img/basemaps/default.svg
+	// Add uses the chosen style for the expanded layer, or the service default without opening the accordion.
+	additionalSources: [				// Additional GetCapabilities resources [optional]
+		{
+			name: "MoTT Public",								// Source name [optional]
+			url: returnEnvironmentUrl("ogs-public") + "/ows"	// Source URL [required] - includes 'environment' helper function for public OMBC
+		},
+		{
+			name: "MoTT Internal",
+			url: "../path-to-geoserver/ows",
+			filter: "cwr:",										// Filters results based on NAME					
+			grouping: "MoT (Internal)",						// Groups every layer from this source under this name [optional]
+			withCredentials: true								// Make cross-site Access-Control requests using credentials [optional - default is false]
+		},
+		{
+			name: "BCGW",
+			url: "https://openmaps.gov.bc.ca/geo/ows"
+		}
+	]
+}

@@ -1,0 +1,10 @@
+		{
+			name: "Measure",						// Plugin Class Name - DO NOT MODIFY [required]
+			enabled: true,							// toggle on/off [required]
+			type: "both",							// "LineString" (distance only), "Polygon" (area only) or "both" (default)
+			// Snap is initially off. Vector features and WMS with WFS are supported; vector tiles are not.
+			// Segment distance labels can be hidden from the panel without hiding totals.
+			zonePosition: "top-right",				// map control zone: top-left, top-right, bottom-left, bottom-right (default top-right)
+			defaultDistanceUnit: "km",				// m | km | ft | mi (default km); used for total and segment distances
+			defaultAreaUnit: "km2"					// m2 | ha | km2 | ac (default km2)
+		},

@@ -1,0 +1,1200 @@
+/* OpenLayers Overrides */
+.ol-zoom {
+	left: unset;
+	right: 8px;
+}
+.ol-overlay-container {
+	z-index: 100;
+}
+.ol-compass  {
+	left: unset;
+	top: unset;
+	position: unset;
+}
+.ol-rotate-reset  {
+	left: unset;	
+	right: 60px;
+}
+.ol-rotate.ol-unselectable.ol-control {
+	left: unset;	
+	right: 60px;
+}
+.ol-attribution a {
+  color: black;
+}
+.ol-attribution ul {
+  color: black;
+}
+.ol-control {
+	border-radius: 12px;
+	overflow: hidden;
+	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+.ol-attribution.ol-control {
+	overflow: visible;
+}
+.ol-attribution button {
+	border-radius: 8px;
+}
+.ol-control button {
+	width: 32px;
+	margin: 0;
+	height: 32px;
+	border: 1px solid rgba(255, 255, 255, 0.28);
+	background: linear-gradient(160deg, rgba(18, 72, 156, 0.9), rgba(13, 50, 110, 0.88));
+	backdrop-filter: blur(3px);
+	-webkit-backdrop-filter: blur(3px);
+	color: #f6f9ff;
+	-webkit-text-fill-color: #f6f9ff;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1;
+	transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.ol-control button:hover {
+	color: #ffffff;
+	-webkit-text-fill-color: #ffffff;
+	background: linear-gradient(160deg, rgba(34, 104, 214, 0.95), rgba(18, 72, 156, 0.92));
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 6px 16px rgba(10, 32, 73, 0.35);
+	transform: translateY(-1px);
+	outline: none;
+}
+.ol-control button:focus {
+	outline: none;
+}
+.ol-control button:focus-visible {
+	outline: 2px solid rgba(255, 255, 255, 0.9);
+	outline-offset: -2px;
+	
+}
+.ol-zoom {
+	border-radius: 12px;
+}
+.ol-zoom button + button {
+	border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+.ol-zoom .ol-zoom-in,
+.ol-zoom .ol-zoom-out,
+.ol-zoom .ol-zoom-in:hover,
+.ol-zoom .ol-zoom-out:hover,
+.ol-zoom .ol-zoom-in:focus,
+.ol-zoom .ol-zoom-out:focus,
+.ol-zoom .ol-zoom-in:active,
+.ol-zoom .ol-zoom-out:active {
+	color: #ffffff;
+	-webkit-text-fill-color: #ffffff;
+}
+
+.ombc-control-zone {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	z-index: 20;
+	pointer-events: none;
+}
+.ombc-control-zone .ombc-zone-control,
+.ombc-control-zone .ol-control {
+	position: static;
+	margin: 0;
+	pointer-events: auto;
+}
+.ombc-control-zone-top-left {
+	top: 8px;
+	left: 8px;
+	align-items: flex-start;
+}
+.ombc-control-zone-top-right {
+	top: 8px;
+	right: 8px;
+	align-items: center;
+}
+.ombc-control-zone-top-right .ol-zoom {
+	order: -100;
+}
+/* Rotation dial control (stacks above the zoom buttons in the top-right zone) */
+.ombc-control-zone-top-right .ombc-rotation-dial {
+	order: -200;
+}
+.ombc-rotation-dial {
+	width: 48px;
+	height: 48px;
+	padding: 0;
+	background: none;
+	border-radius: 50%;
+	overflow: visible; /* let the drag dot overhang the rim */
+	box-shadow: none;
+}
+.ombc-rotation-dial-face {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	border-radius: 50%;
+	border: 1px solid rgba(255, 255, 255, 0.28);
+	background: linear-gradient(160deg, rgba(18, 72, 156, 0.9), rgba(13, 50, 110, 0.88));
+	backdrop-filter: blur(3px);
+	-webkit-backdrop-filter: blur(3px);
+	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+/* Faint ring the dot travels along */
+.ombc-rotation-dial-face::before {
+	content: "";
+	position: absolute;
+	inset: 5px;
+	border-radius: 50%;
+	border: 1px dashed rgba(255, 255, 255, 0.25);
+	pointer-events: none;
+}
+/* Centre north arrow button (click to reset) */
+.ombc-rotation-dial .ombc-rotation-dial-arrow {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 28px;
+	height: 28px;
+	margin: -14px 0 0 -14px;
+	padding: 0;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.ombc-rotation-dial .ombc-rotation-dial-arrow:hover {
+	transform: none; /* keep the arrow centred (global button hover nudges controls) */
+}
+.ombc-rotation-dial-arrow-icon {
+	display: block;
+	position: relative;
+	width: 12px;
+	height: 22px;
+	/* Hide the old arrow glyph if cached JavaScript still inserts it. */
+	font-size: 0;
+	line-height: 0;
+	filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+	will-change: transform; /* rotated every frame while the map spins */
+}
+/* Red north tip and white south tip form a traditional compass needle. */
+.ombc-rotation-dial-arrow-icon::before,
+.ombc-rotation-dial-arrow-icon::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+.ombc-rotation-dial-arrow-icon::before {
+	background: #ff6b6b;
+	clip-path: polygon(50% 0, 100% 50%, 0 50%);
+}
+.ombc-rotation-dial-arrow-icon::after {
+	background: #ffffff;
+	clip-path: polygon(0 50%, 100% 50%, 50% 100%);
+}
+/* Invisible rotating arm that carries the drag dot around the rim */
+.ombc-rotation-dial-arm {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	will-change: transform;
+}
+/* The draggable dot riding the rim of the dial */
+.ombc-rotation-dial-handle {
+	position: absolute;
+	top: -5px;
+	left: 50%;
+	width: 12px;
+	height: 12px;
+	margin-left: -6px;
+	border-radius: 50%;
+	background: #ffffff;
+	border: 2px solid rgba(18, 72, 156, 0.95);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+	cursor: grab;
+	pointer-events: auto;
+	touch-action: none; /* required for pointer-based dragging on touch screens */
+	transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+.ombc-rotation-dial-handle:hover {
+	transform: scale(1.2);
+	box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
+}
+.ombc-rotation-dial-handle:focus-visible {
+	outline: 2px solid rgba(255, 255, 255, 0.9);
+	outline-offset: 2px;
+}
+.ombc-rotation-dial-dragging .ombc-rotation-dial-handle {
+	cursor: grabbing;
+	transform: scale(1.25);
+}
+.ombc-control-zone-bottom-left {
+	bottom: 8px;
+	left: 8px;
+	align-items: flex-start;
+}
+.ombc-control-zone-bottom-right {
+	bottom: 8px;
+	right: 8px;
+	align-items: flex-end;
+}
+.ol-scale-bar {
+	position: static !important;
+}
+.map-info-btn .oi,
+.ol-attribution .oi {
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 1;
+}
+.ol-attribution button {
+	font-size: 0;
+	line-height: 0;
+	position: relative;
+}
+.ol-attribution button::before {
+	content: "\e07c";
+	display: block;
+	font-family: "Icons";
+	font-size: 13px;
+	line-height: 30px;
+	text-align: center;
+	color: #ffffff;
+	-webkit-text-fill-color: #ffffff;
+	font-style: normal;
+	font-weight: normal;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+/* Bootstrap Overrides */
+.tab-pane {
+	height: 100%;
+	overflow-y: auto;
+	padding: 15px;
+}
+.table .thead-dark th {
+	color: #FFFFFF;
+	background-color: #003366;
+	border-bottom: 1px;
+}
+.nav-tabs {
+	border-bottom: none;
+}
+
+/* jQueryUI Overrides & Additions */
+.ui-autocomplete {
+	z-index: 1050;
+	-webkit-border-radius: 5px;
+    -moz-border-radius: 5px;
+    border-radius: 5px;
+	overflow-y: auto;
+	overflow-x: hidden;
+	max-height: 450px;
+	padding-bottom: 4px;
+}
+.ui-autocomplete-category {
+	font-weight: bold;
+	font-style: italic;
+	font-size: 12px;
+	color: #003366;
+	margin: 10px 6px 2px 6px;
+	line-height: 1.25;
+	border-bottom: 1px solid silver;
+}
+.ui-menu-item {
+	font-size: 11px;
+	padding: 0 10px;
+}
+
+/* Bootstrap Overrides & Additions */
+.navbar-brand {
+	overflow-x: hidden;
+}
+
+/* Bootstrap Scrolling Tabs Overrides & Additions */
+.scrtabs-tab-scroll-arrow {
+	text-align: center;
+	border: none;
+}
+
+/* Bootbox Overrides & Additions */
+.bootbox.modal {
+	z-index: 9999 !important;
+}
+
+/* OMBC Application Styling */
+html, body {
+	width: 100%;
+	padding: 0px;
+	margin: 0px;
+}
+
+@media (min-width: 768px) {
+	.form-inline #uberSearch {
+		width: 300px;
+	}
+}
+
+.ombc-header {
+	background-color: #003366;
+	border-bottom: 2px solid #F6BD14;
+	flex-wrap: nowrap;
+}
+#appImage {
+	height: 42px;
+	max-width: 160px;
+	max-height: 42px;
+	object-fit: contain;
+	object-position: left center;
+	vertical-align: middle;
+}
+#mainMenuOptions {
+	min-width: 300px;
+}
+#mainMenuOptions .menu-icon {
+	font-size: 12px;
+	margin-right: 7px;
+	text-align: center;
+	width: 20px;
+}
+.dropdown-item {
+    max-width: 100%; /* Ensure it doesn't exceed the parent width */
+    word-wrap: break-word; /* Break long words to prevent overflow */
+    overflow-wrap: break-word; /* Ensure compatibility with modern browsers */
+    white-space: normal; /* Allow text to wrap to the next line */
+    overflow: hidden; /* Hide any overflowing content */
+    text-overflow: ellipsis; /* Add ellipsis for overflowing text */
+}
+
+
+#notificationMenuOptions {
+    min-width: 300px;
+    max-width: 90%; /* Default max width as a percentage of the screen */
+    width: auto; /* Allow it to shrink dynamically */
+}
+
+@media (max-width: 768px) {
+    #notificationMenuOptions {
+        max-width: 80%; /* Shrink further for smaller screens */
+    }
+}
+
+@media (max-width: 480px) {
+    #notificationMenuOptions {
+        max-width: 95%; /* Almost full width for very small screens */
+    }
+}
+#notificationMenuOptions .menu-icon {
+	font-size: 12px;
+	margin-right: 7px;
+	text-align: center;
+	width: 20px;
+}
+#sidebar {
+	display: none; /* Set dynamically via jQuery */
+	container-type: inline-size;
+	resize: horizontal;
+	overflow: hidden;
+	position: fixed;
+	top: 56px; /* Maybe set dynamically via jQuery if navbar changes in size */
+	bottom: 0px;
+	left: 0px;
+	width: 0px; /* Set dynamically via jQuery */
+	background-color: #f5f5f5;
+}
+#sidebar-tab-navs  {
+    max-height: 42px; /* hack to ensure sizing is correct until the scrolling tabs extension can process it */
+}
+.sidebar-tab-container {
+	height: 100%;
+	padding: 25px 10px 10px 10px;
+}
+.sidebar-collapse-btn {
+	position: absolute;
+	top: 4px;
+	right: 6px;
+	cursor: pointer;
+	color: silver;
+}
+.sidebar-collapse-btn:hover {
+	color: #808080;
+}
+.sidebar-expander {
+	display: none;  /* Set dynamically via jQuery */
+	position: fixed;
+	top: 56px; /* Maybe set dynamically via jQuery if navbar changes in size */
+	bottom: 0px;
+	font-size: 14px;
+	left: 0px;
+	width: 20px;
+	background-color: #f5f5f5;
+	border-right: 1px solid #939393;
+}
+
+.sidebar-expand-btn {
+	cursor: pointer;
+	color: #003366;
+	position: fixed;
+	top: 48%;
+	left: 5px;
+	width: 19px;
+}
+.sidebar-expand-btn:hover {
+	color: #808080;
+}
+.app-version {
+	padding-left: 5px;
+	font-size: 9px;
+	font-weight: bold;
+}
+
+#loadingScreenProgress {
+	height: unset;
+	display: none;
+	position: absolute;
+	bottom: 18px;
+	left: 15px;
+	right: 15px;
+}
+#loadingScreenProgress .progress-bar {
+	width: 100%;
+}
+
+.content {
+	position: fixed;
+	top: 56px; /* Maybe set dynamically via jQuery if navbar changes in size */
+	bottom: 0px;
+	left: 0px; /* Set dynamically via jQuery */
+	right: 0px;
+	padding: 0px;
+	margin: 0px;
+}
+.map {
+	height: 100%;
+	width: 100%;
+	
+	
+}
+.ombc-app-card {
+    max-width: 335px;    
+}
+.ombc-app-card:hover {
+    box-shadow: 4px 4px 2px silver;    
+    transform: scale(1.02);
+	cursor: pointer;
+}
+
+/* OpenMapBC Landing Page */
+#appTitle.ombc-brand-title {
+	font-size: 1.3rem;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+}
+
+.ombc-brand-accent {
+	color: #FCBA19;
+}
+
+.ombc-landing-mode .ombc-header {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 56' preserveAspectRatio='xMaxYMax meet'%3E%3Cpath d='M0 56 L90 18 L150 40 L230 8 L310 44 L380 16 L460 48 L530 22 L600 56 Z' fill='%231d4e89' fill-opacity='0.55'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right bottom;
+	background-size: auto 100%;
+}
+
+.ombc-landing-mode .content {
+	background: #f1f4f9;
+}
+
+.ombc-landing-shell {
+	padding: 20px;
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	min-height: calc(100vh - 56px);
+	background: #f1f4f9;
+}
+
+.ombc-landing-top {
+	display: grid;
+	grid-template-columns: minmax(280px, 360px) 1fr;
+	gap: 18px;
+	align-items: stretch;
+}
+
+.ombc-landing-intro,
+.ombc-ministry-tile,
+.ombc-landing-card,
+.ombc-empty-state {
+	background: #ffffff;
+	border-radius: 14px;
+	border: 1px solid #d9e3ef;
+	box-shadow: 0 4px 14px rgba(16, 45, 88, 0.06);
+}
+
+.ombc-landing-intro {
+	padding: 22px 24px;
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	background:
+		linear-gradient(160deg, rgba(245, 249, 253, 0.86) 0%, rgba(235, 241, 247, 0.6) 62%, rgba(226, 234, 242, 0.62) 100%), url(../img/map-background.png) center center / cover no-repeat;
+}
+
+.ombc-landing-intro h1 {
+	margin: 0;
+	font-size: 1.6rem;
+	line-height: 1.15;
+	font-weight: 800;
+	color: #123a68;
+}
+
+.ombc-landing-accent {
+	display: inline-block;
+	width: 54px;
+	height: 4px;
+	margin: 12px 0;
+	border-radius: 3px;
+	background: #FCBA19;
+}
+
+.ombc-landing-intro p {
+	margin: 0;
+	font-size: 0.95rem;
+	line-height: 1.55;
+	color: #33517a;
+}
+
+.ombc-intro-custom-slot {
+	margin-top: auto;
+	padding-top: 16px;
+	display: flex;
+	flex-direction: row-reverse;
+}
+
+.ombc-intro-custom-button {
+	min-height: 36px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 0 12px;
+	border-radius: 18px;
+	border: 1px solid rgba(67, 216, 143, 0.6);
+	background: linear-gradient(160deg, #0e5f3f, #159764);
+	color: #ffffff;
+	font-size: 0.85rem;
+	font-weight: 700;
+	line-height: 1;
+	white-space: nowrap;
+	box-shadow: 0 4px 9px rgba(10, 74, 48, 0.26);
+	transition: transform .14s ease, box-shadow .14s ease, filter .14s ease;
+}
+
+.ombc-intro-custom-button:hover {
+	transform: translateY(-1px);
+	box-shadow: 0 5px 10px rgba(10, 74, 48, 0.32);
+	filter: brightness(1.04);
+}
+
+.ombc-intro-custom-button:focus-visible {
+	outline: 2px solid #58b7ff;
+	outline-offset: 2px;
+}
+
+.ombc-ministry-selector {
+	display: flex;
+	flex-direction: column;
+}
+
+.ombc-ministry-selector h2 {
+	margin: 0 0 10px;
+	font-size: 1rem;
+	font-weight: 700;
+	color: #123a68;
+}
+
+.ombc-ministry-rail {
+	flex: 1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: stretch;
+	align-content: flex-start;
+}
+
+.ombc-ministry-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	width: 200px;
+	min-height: 116px;
+	padding: 16px 12px;
+	border-radius: 12px;
+	color: #123a68;
+	cursor: pointer;
+	transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background-color .16s ease;
+}
+
+.ombc-ministry-tile:hover {
+	transform: translateY(-2px);
+	box-shadow: 0 10px 18px rgba(15, 52, 95, 0.14);
+	border-color: #9fc0e8;
+}
+
+.ombc-ministry-tile.active {
+	border: 2px solid #2d7dd2;
+	background: #eef6ff;
+	box-shadow: 0 10px 20px rgba(45, 125, 210, 0.18);
+}
+
+.ombc-ministry-tile:focus-visible {
+	outline: 2px solid #2d7dd2;
+	outline-offset: 2px;
+}
+
+.ombc-ministry-name {
+	font-size: 0.88rem;
+	line-height: 1.3;
+	font-weight: 700;
+	text-align: center;
+}
+
+.ombc-ministry-meta,
+.ombc-section-count {
+	display: inline-block;
+	padding: 3px 11px;
+	border-radius: 999px;
+	background: #e3edf9;
+	color: #1a5a96;
+	font-size: 0.72rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.ombc-ministry-stage {
+	padding: 16px;
+	border-radius: 16px;
+	background: linear-gradient(135deg, #0f2e57, #14406f);
+	border: 1px solid rgba(154, 199, 255, 0.22);
+	box-shadow: 0 10px 26px rgba(10, 35, 70, 0.22);
+}
+
+.ombc-ministry-header {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 6px 6px 16px;
+	color: #ffffff;
+}
+
+.ombc-ministry-back {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 7px 15px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.28);
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	font-size: 0.8rem;
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+	transition: background-color .14s ease;
+}
+
+.ombc-ministry-back:hover {
+	background: rgba(255, 255, 255, 0.24);
+}
+
+.ombc-ministry-back:focus-visible {
+	outline: 2px solid #8bc4ff;
+	outline-offset: 2px;
+}
+
+.ombc-ministry-header-copy {
+	flex: 1;
+	min-width: 0;
+}
+
+.ombc-ministry-header-copy h3 {
+	margin: 0;
+	font-size: clamp(1.2rem, 2vw, 1.6rem);
+	line-height: 1.2;
+	font-weight: 700;
+}
+
+.ombc-ministry-header-copy p {
+	margin: 4px 0 0;
+	font-size: 0.92rem;
+	color: rgba(226, 238, 252, 0.88);
+}
+
+.ombc-ministry-header-count {
+	flex: 0 0 auto;
+	display: inline-block;
+	padding: 6px 14px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.92);
+	color: #123a68;
+	font-size: 0.78rem;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+/* Landing page keyword filter */
+.ombc-landing-filter {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 14px;
+	max-width: 360px;
+	width: 100%;
+	background: #ffffff;
+	border: 1px solid #d9e3ef;
+	border-radius: 14px;
+	box-shadow: 0 4px 14px rgba(16, 45, 88, 0.06);
+}
+
+.ombc-landing-filter .oi-magnifying-glass {
+	color: #1a5a96;
+	font-size: 0.85rem;
+}
+
+.ombc-landing-filter-input {
+	flex: 1 1 auto;
+	border: none;
+	outline: none;
+	background: transparent;
+	font-size: 0.9rem;
+	color: #123a68;
+}
+
+.ombc-landing-filter-input::placeholder {
+	color: #7a8ba3;
+}
+
+.ombc-landing-filter-clear {
+	flex: 0 0 auto;
+	border: none;
+	background: transparent;
+	color: #7a8ba3;
+	font-size: 1.2rem;
+	line-height: 1;
+	cursor: pointer;
+	padding: 0 4px;
+}
+
+.ombc-landing-filter-clear:hover {
+	color: #123a68;
+}
+
+.ombc-ministry-body {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	padding: 16px;
+	border-radius: 12px;
+	background: #f6f9fc;
+}
+
+.ombc-app-section-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 10px;
+}
+
+.ombc-app-section-header h4 {
+	margin: 0;
+	font-size: 1.02rem;
+	font-weight: 700;
+	color: #123a68;
+}
+
+.ombc-app-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+	gap: 12px;
+}
+
+.ombc-landing-card {
+	position: relative;
+	display: flex;
+	align-items: stretch;
+	height: 120px;
+	padding: 0;
+	cursor: pointer;
+	border-radius: 12px;
+	transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+	color: #123a68;
+}
+
+.ombc-landing-card:hover,
+.ombc-landing-card:focus-within,
+.ombc-landing-card.ombc-card-info-open {
+	z-index: 20;
+}
+
+.ombc-landing-card:hover {
+	transform: translateY(-2px);
+	box-shadow: 0 12px 22px rgba(15, 52, 95, 0.16);
+	border-color: #9fc0e8;
+}
+
+.ombc-landing-card:focus-visible {
+	outline: 2px solid #2d7dd2;
+	outline-offset: 2px;
+}
+
+.ombc-landing-card-media {
+	flex: 0 0 150px;
+	min-height: 100%;
+	overflow: hidden;
+	border-radius: 11px 0 0 11px;
+}
+
+.ombc-landing-card-media img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.ombc-landing-card-copy {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	padding: 12px 14px;
+}
+
+.ombc-landing-card h4 {
+	margin: 0;
+	padding-right: 30px;
+	font-size: 0.95rem;
+	line-height: 1.3;
+	font-weight: 700;
+	color: #123a68;
+}
+
+.ombc-card-info-trigger {
+	position: absolute;
+	right: 10px;
+	top: 10px;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	border: 1px solid #c9d9ea;
+	font-size: 0.75rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: #ffffff;
+	color: #1a5a96;
+	z-index: 3;
+}
+
+.ombc-card-info-trigger:hover,
+.ombc-card-info-trigger:focus-visible {
+	background: #eef6ff;
+	color: #0b2d56;
+	outline: none;
+}
+
+.ombc-card-info-popover {
+	position: absolute;
+	left: 12px;
+	right: 12px;
+	top: 42px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: rgba(5, 23, 47, 0.95);
+	border: 1px solid rgba(153, 197, 255, 0.28);
+	font-size: 0.8rem;
+	line-height: 1.35;
+	color: #eff6ff;
+	opacity: 0;
+	transform: translateY(-6px);
+	pointer-events: none;
+	transition: opacity .14s ease, transform .14s ease;
+	z-index: 30;
+	box-shadow: 0 10px 22px rgba(6, 24, 48, 0.3);
+}
+
+.ombc-card-info-popover::after {
+	content: "";
+	position: absolute;
+	right: 14px;
+	top: -7px;
+	width: 12px;
+	height: 12px;
+	transform: rotate(45deg);
+	background: rgba(5, 23, 47, 0.95);
+	border-left: 1px solid rgba(153, 197, 255, 0.28);
+	border-top: 1px solid rgba(153, 197, 255, 0.28);
+}
+
+.ombc-landing-card.ombc-card-info-open .ombc-card-info-popover,
+.ombc-card-info-trigger:hover + .ombc-card-info-popover,
+.ombc-card-info-trigger:focus + .ombc-card-info-popover,
+.ombc-card-info-trigger:focus-visible + .ombc-card-info-popover {
+	opacity: 1;
+	transform: translateY(0);
+}
+
+.ombc-landing-card-builder {
+	background: linear-gradient(150deg, #0e5f3f, #128857);
+	border-color: rgba(67, 216, 143, 0.45);
+	color: #ffffff;
+}
+
+.ombc-landing-card-builder h4 {
+	color: #ffffff;
+}
+
+/* Delete button on saved Custom app cards */
+.ombc-card-delete {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	z-index: 10;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: rgba(180, 30, 30, 0.82);
+	color: #fff;
+	font-size: 13px;
+	line-height: 1;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	transition: opacity .15s;
+}
+
+.ombc-landing-card:hover .ombc-card-delete,
+.ombc-landing-card:focus-within .ombc-card-delete {
+	opacity: 1;
+}
+
+.ombc-card-delete:hover {
+	background: rgba(200, 0, 0, 0.95);
+}
+
+.ombc-empty-state {
+	padding: 22px;
+	min-height: 180px;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	text-align: center;
+	color: #27456f;
+}
+
+.ombc-empty-state h4 {
+	margin: 0;
+	font-size: 1.05rem;
+	font-weight: 700;
+}
+
+.ombc-empty-state p {
+	margin: 8px 0 0;
+	font-size: 0.91rem;
+	line-height: 1.5;
+}
+
+@media (max-width: 980px) {
+	.ombc-landing-top {
+		grid-template-columns: 1fr;
+	}
+
+	.ombc-ministry-header {
+		flex-wrap: wrap;
+	}
+}
+
+@media (max-width: 760px) {
+	.ombc-landing-shell {
+		padding: 14px;
+	}
+
+	.ombc-ministry-tile {
+		width: calc(50% - 6px);
+	}
+
+	.ombc-app-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.ombc-landing-card-media {
+		flex-basis: 120px;
+	}
+}
+
+/* Map Popup */
+.ol-popup {
+	display: none;
+	position: absolute;
+	background-color: white;
+	box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+	padding: 0px 0px 2px 0px;
+	border-radius: 4px;
+	border: 1px solid #cccccc;
+	bottom: 20px;
+	left: -50px;
+	min-width: 285px;
+	cursor: default;
+}
+.ol-popup:after, .ol-popup:before {
+	top: 100%;
+	border: solid transparent;
+	content: " ";
+	height: 0;
+	width: 0;
+	position: absolute;
+	pointer-events: none;
+}
+.ol-popup:after {
+	border-top-color: white;
+	border-width: 10px;
+	left: 48px;
+	margin-left: -10px;
+}
+.ol-popup:before {
+	border-top-color: #cccccc;
+	border-width: 11px;
+	left: 48px;
+	margin-left: -11px;
+}
+.ol-popup-closer {
+	font-size: 11px;
+	position: absolute;
+	top: 3px;
+	right: 5px;
+	cursor: pointer;
+	color: #FFFFFF;
+}
+.ol-popup-closer:hover {
+	color: #808080;
+}
+.ol-popup-content {
+	max-width: 100%;
+	resize: horizontal;
+	overflow: hidden;
+}
+
+/* Logger classes */
+.logger-error {
+	font-family: 'Courier New', monospace;
+	font-size: 12px;
+	color: red;
+}
+.logger-warn {
+	font-family: 'Courier New', monospace;
+	font-size: 12px;
+	color: orange;
+}
+.logger-info {
+	font-family: 'Courier New', monospace;
+	font-size: 12px;
+	color: #404040;
+}
+@keyframes tilt-shake {
+    0% { transform: rotate(0deg); }
+    10% { transform: rotate(-20deg); }
+	20% { transform: rotate(20deg); }
+	30% { transform: rotate(-20deg); }
+	40% { transform: rotate(20deg); }
+	50% { transform: rotate(-20deg); }
+    60% { transform: rotate(20deg); }
+    70% { transform: rotate(-20deg); }
+	80% { transform: rotate(20deg); }
+	90% { transform: rotate(-20deg); }
+    100% { transform: rotate(0deg); }
+	
+}
+
+.tilt-shake {
+    animation: tilt-shake 0.9s ease-in-out;
+}
+/* Bottom Bar Styles */
+.bottom-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 40%;
+    min-height: 60px;
+    max-height: stretch;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    border-top: 1px solid #ddd;
+    z-index: 10;
+    background: #fff;
+}
+.bottom-bar-expand-btn{
+	cursor: pointer;
+    color: #003366;
+    width: 87px;
+    display: flex;
+	height: 10px;
+    justify-content: space-evenly;
+}
+.bottom-bar-expander{
+    padding: 2px;
+    display: none;
+    height: -webkit-fill-available;
+    border-top: 1px solid #939393;
+    text-align: -webkit-center;
+    background-color: #f5f5f5;
+}
+.bottom-bar-expand-btn:hover {
+	color: #808080;
+}
+
+.bottom-bar-controls{
+	margin-bottom: -30px;
+	display: flex;
+    flex-direction: row-reverse;
+}
+
+* Show only when .map is visible */
+.map .bottom-bar-expander,
+.map + .bottom-bar-expander,
+.map ~ .bottom-bar-expander {
+    text-align: -webkit-center;
+    border-top: 1px solid #939393;
+    background-color: #f5f5f5;
+}
+
+
+
+
+
+
+
+.bottom-bar-drag-handle {
+    height: 14px;
+    cursor: ns-resize;
+    background-color: #f5f5f5;
+    border-bottom: 1px solid #ccc;
+    touch-action: none; /* critical for mobile */
+}
+
+.bottom-bar-drag-handle::after {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 4px;
+    background: #999;
+    border-radius: 2px;
+    margin: 5px auto;
+}

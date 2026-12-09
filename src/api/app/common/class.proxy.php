@@ -1,0 +1,467 @@
+<?php
+
+/*-------------------------------------------------------------
+###############################################################
+
+           File: class.proxy.php
+        Creator: Volker Schunicht
+        Purpose: PHP class to proxy and cache GET requests.
+	   Required: dbo.PROXY_CONFIG and application database settings
+		  Notes: This endpoint proxies data requests for the
+                 the following reasons:
+					- to avoid CORS restrictions.
+					- cache results to remove burden from
+					  upstream services
+					- hide API keys or tokens from end user by 
+					  injecting those keys/tokens at the proxy
+ 				 It ONLY allows configured proxies for APP_REALM.
+				 Database settings are cached server-side for five minutes.
+				 
+		  Usage: https://example.com/api/proxy?src=<base64 encoded url to be proxied>
+				 
+				 https://example.com/api/proxy?src=MyNamedConfig&a=1&b=2
+                         
+###############################################################
+-------------------------------------------------------------*/
+
+class proxy {
+	/**
+	 * Class variables
+	 */
+	private $cacheDir; // The directory where proxy cache files are stored
+	private $proxyConfigCacheKey; // The unique cache key for the proxy configuration
+	private $proxyConfigCacheFileName; // The full cache file name for the proxy configuration
+	private $proxyConfigCacheFileMaxAgeSeconds = 300; // 5 minutes in seconds - maximum age for proxyconfiguration cache before reloading from database
+	private $proxyCacheFilesMaxAgeSeconds = 1; // Extended by the longest configured cache duration for individual proxy entries
+
+	private $allProxyConfigs; // Array of all proxy configurations for the given application realm
+	private $proxyConfig; // The selected proxy configuration for the current request
+	private $startTimestamp; // The timestamp when the proxy request started
+	private $package; // The content package retrieved from the cache or source
+	
+	/**
+	 * Function: __construct
+	 * @param (string) $appRealm (the server-configured application realm)
+	 * @param (string) $src (a base64 encoded URL or a named proxy configuration)
+	 * @return () nothing
+	 * Constructor
+	 */
+	function __construct($appRealm, $src) {
+		// Set the cache directory for proxy cache files
+		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "OMBC_PROXY_CACHE" . DIRECTORY_SEPARATOR;
+		
+		// Validate the application realm
+		if (!is_string($appRealm) || trim($appRealm) === "") exitWithError(500, "APP_REALM is not configured");
+		if (!preg_match('/\A[A-Za-z0-9_-]{1,100}\z/', $appRealm)) exitWithError(500, "APP_REALM must contain 1-100 letters, digits, underscores, or hyphens");
+		
+		// Generate a unique cache key for the proxy configuration based on the application realm and database connection details
+		$this->proxyConfigCacheKey = hash("sha256", json_encode(array(__DIR__, DB_HOST, DB_PORT, DB_NAME, $appRealm)));
+
+		// Determine the full cache file name for the proxy configuration based on the application realm
+		$this->proxyConfigCacheFileName = $this->cacheDir . "_PROXY_CONFIG_" . $appRealm . ".json";
+		
+		// Load all proxy configurations for the given application realm
+		$this->allProxyConfigs = $this->loadProxyConfigurations($appRealm);
+		
+		// Start timestamp
+		$this->startTimestamp = microtime(true);
+
+		// If the contents of $src are base64 encoded, then assume it's a URL to be directly proxied
+		if ($this->isBase64Encoded($src)) {
+			$remainder = strlen($src) % 4;
+			$padded = $remainder !== 0 ? str_pad($src, strlen($src) + (4 - $remainder), '=') : $src;
+			$url = base64_decode($padded);
+			$this->getProxyConfiguration($url);
+
+		// If the contents of $src is a regular string, assume its referencing a named config to be proxied
+		} else {
+			$this->getProxyConfiguration($src);
+			$url = $this->proxyConfig->targetEndPoint;
+			$url .= (!empty($this->proxyConfig->additionalUrlParams)) ? "?" . $this->proxyConfig->additionalUrlParams : "?";
+			foreach ($_GET as $key => $value) {
+				if ($key != "src") {
+					if (substr($url, -1) != "&" ) $url .= "&";
+					$url .= $key . "=" . $value;
+				}
+			}
+		}
+
+		// Run the garbage collector for old cache files (cache file names are bare SHA-256 hashes)
+		garbageCollector($this->cacheDir, $this->proxyCacheFilesMaxAgeSeconds, '/^[0-9a-f]{64}$/');
+
+		// Get content package from cache if available and not expired
+		$this->package = $this->getCachedContent($url);
+
+		// If cached content was not available, try getting it from the source
+		if ($this->package === false) {
+			$this->package = $this->getRemoteContent($url);
+			if ($this->package !== false) $this->cacheResponse($url, $this->package->content);
+		}
+
+		// Bail if the content retrieval failed
+		if ($this->package === false) {
+			exitWithError(500, "Could not retrieve content");
+		}
+	}
+
+	/**
+	 * Function: __destruct
+	 * @param () none
+	 * @return () nothing
+	 * Destructor
+	 */
+	function __destruct() {
+		
+	}
+
+	/**
+	 * Function: loadProxyConfigurations
+	 * @param (string) $appRealm application realm
+	 * @return (array) proxy configurations
+	 * Function to load proxy configurations from the cache or database
+	 */
+	private function loadProxyConfigurations($appRealm) {
+		// Ensure the cache directory exists and is writable
+		$directory = dirname($this->proxyConfigCacheFileName);
+		if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) {
+			exitWithError(500, "Could not create proxy configuration cache directory");
+		}
+
+		// Create the cache if it does not exist
+		$handle = @fopen($this->proxyConfigCacheFileName, "c+");
+		if ($handle === false) exitWithError(500, "Could not open proxy configuration cache");
+		if (!@chmod($this->proxyConfigCacheFileName, 0600) || !flock($handle, LOCK_EX)) {
+			fclose($handle);
+			exitWithError(500, "Could not secure proxy configuration cache");
+		}
+
+		// Attempt to read the existing cache content
+		try {
+			// Read the cached content from the file handle
+			$cached = json_decode(stream_get_contents($handle), true);
+			if (is_array($cached) && isset($cached["cacheKey"], $cached["fetchedAt"], $cached["configs"]) &&
+				$cached["cacheKey"] === $this->proxyConfigCacheKey &&
+				is_int($cached["fetchedAt"]) && is_array($cached["configs"]) &&
+				$cached["fetchedAt"] <= time() && time() - $cached["fetchedAt"] < $this->proxyConfigCacheFileMaxAgeSeconds) {
+				return $cached["configs"];
+			}
+
+			// If the cache is not valid, proceed to fetch fresh configurations from the database
+			$dbRO = new database("RO");
+			$result = $dbRO->query("SELECT [MATCH_KEY], [MAX_CACHE_AGE_SECONDS], [TARGET_ENDPOINT], [ADDITIONAL_URL_PARAMS], [ADDITIONAL_HEADERS] FROM [dbo].[PROXY_CONFIG] WHERE [APP_REALM] = ? ORDER BY [PROXY_CONFIG_ID] ASC", array($appRealm));
+			
+			// Initialize the configurations array
+			$configs = array();
+
+			// Iterate through the database result set and build the configurations array
+			while (true) {
+				$record = sqlsrv_fetch_array($result, SQLSRV_FETCH_ASSOC);
+				if ($record === null) break;
+				if ($record === false) exitWithError(500, "Could not read proxy configurations");
+				$config = array("maxCacheAgeSeconds" => (string)$record["MAX_CACHE_AGE_SECONDS"]);
+				foreach (array("TARGET_ENDPOINT" => "targetEndPoint", "ADDITIONAL_URL_PARAMS" => "additionalUrlParams", "ADDITIONAL_HEADERS" => "additionalHeaders") as $column => $property) {
+					if ($record[$column] !== null && $record[$column] !== "") $config[$property] = $record[$column];
+				}
+				$configs[$record["MATCH_KEY"]] = $config;
+			}
+			sqlsrv_free_stmt($result);
+			$dbRO->disconnect();
+
+			// Encode the configurations and write them to the cache file
+			$encoded = json_encode(array("cacheKey" => $this->proxyConfigCacheKey, "fetchedAt" => time(), "configs" => $configs));
+			if ($encoded === false || !rewind($handle) || !ftruncate($handle, 0) ||
+				fwrite($handle, $encoded) !== strlen($encoded) || !fflush($handle)) {
+				exitWithError(500, "Could not write proxy configuration cache");
+			}
+
+			// Return the fresh configurations to the caller
+			return $configs;
+		
+		// Catch any exceptions during cache read/write and propagate them
+		} finally {
+			flock($handle, LOCK_UN);
+			fclose($handle);
+		}
+	}
+
+	/**
+	 * Function: generateCacheFilePath
+	 * @param (string) $source The source URL for which to generate the proxy cache file path.
+	 * @return (string) The full path to the proxy cache file.
+	 * Function to generate the proxy cache file path for a given source URL.
+	 */	
+	private function generateCacheFilePath($source) {
+		return $this->cacheDir . hash("sha256", json_encode(array($this->proxyConfigCacheKey, $this->proxyConfig, $source)));
+	}
+	
+	/**
+	 * Function: returnContent
+	 * @param () none
+	 * @return () nothing
+	 * Function to deliver retrieved content to the client
+	 */
+	public function returnContent() {
+		http_response_code(200);
+		header("Proxy-Duration-Seconds: ". round(microtime(true) - $this->startTimestamp, 3));
+		header("Content-Source: ". $this->package->contentSource);
+		header("Cache-Control: public, max-age=" . $this->package->contentMaxAge);
+		header("Expires: " . gmdate("D, d M Y H:i:s", $this->package->contentExpires) . " GMT");
+		header("Content-Type: " . $this->package->contentType);
+		header("Content-Length: " . strlen($this->package->content));
+		exit($this->package->content);
+	}
+
+	/**
+	 * Function: getRemoteContent
+	 * @param (string) $source
+	 * @return (object) response containing content and contentType
+	 * Function to retrieve remote content
+	 */
+	private function getRemoteContent($source) {
+		// Try to get the content and content type
+		$ch = curl_init($source);
+
+		// Prepare headers if additionalHeaders is set in the config
+		$headers = [];
+		if (isset($this->proxyConfig->additionalHeaders) && !empty($this->proxyConfig->additionalHeaders)) {
+			$decodedHeaders = json_decode($this->proxyConfig->additionalHeaders, true);
+			if (is_array($decodedHeaders)) {
+				foreach ($decodedHeaders as $headerKey => $headerValue) {
+					$headers[] = $headerKey . ': ' . $headerValue;
+				}
+			}
+		}
+
+		// Set cURL options for the request
+		curl_setopt_array($ch, [
+			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_FOLLOWLOCATION => true,
+			CURLOPT_SSL_VERIFYPEER => false,
+			CURLOPT_SSL_VERIFYHOST => 0,
+			CURLOPT_USERAGENT => "OpenMapBC/2.X",
+			CURLOPT_TIMEOUT => 45,
+			CURLOPT_ENCODING => ""
+		]);
+
+		// Apply additional headers if any were prepared
+		if (!empty($headers)) {
+			curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+		}
+
+		// Execute the cURL request to fetch the remote content
+		$content = curl_exec($ch);
+
+		// Check for errors
+		if (curl_errno($ch)) {
+			exitWithError(500, "cURL Error: " . curl_error($ch));
+		} else {
+			$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+			$contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+			if ($httpCode < 200 || $httpCode >= 300) {
+				exitWithError($httpCode, "Error from upstream service: " . $content);
+			}
+		}
+		curl_close($ch);
+
+		// Build response
+		$response = new stdClass();
+		$response->content = $content;
+		$response->contentType = $contentType;
+		$response->contentSource = "Live from upstream source";
+		$response->contentMaxAge = $this->proxyConfig->maxCacheAgeSeconds;
+		$response->contentExpires = time() + $this->proxyConfig->maxCacheAgeSeconds;
+		$response->contentLastModified = $response->contentExpires;
+		
+		// Return the response object containing the fetched content and metadata
+		return $response;
+	}
+
+	/**
+	 * Function: getCachedContent
+	 * @param (string) $source
+	 * @return (object|boolean) response containing content and contentType, or false
+	 * Function to retrieve a locally cached file if available and not expired
+	 */
+	private function getCachedContent($source) {
+		// Ensure the fileinfo extension is loaded for MIME type detection
+		if (!extension_loaded("fileinfo")) return false;
+
+		// Return false if caching is disabled
+		if ($this->proxyConfig->maxCacheAgeSeconds == 0) return false;
+
+		// Generate the cache file path for the given source URL
+		$cacheFileName = $this->generateCacheFilePath($source);
+
+		// Check if the cache file exists and is still valid
+		if (file_exists($cacheFileName)) {
+			if (time() - filemtime($cacheFileName) >= $this->proxyConfig->maxCacheAgeSeconds) return false;
+			$content = @file_get_contents($cacheFileName);
+			if ($content === false) return false;
+			$response = new stdClass();
+			$response->content = $content;
+
+			// Determine the MIME type of the cached content
+			$finfo = finfo_open(FILEINFO_MIME_TYPE);
+			$response->contentType = finfo_file($finfo, $cacheFileName);
+			$response->contentSource = "Cache";
+			$response->contentMaxAge = $this->proxyConfig->maxCacheAgeSeconds;
+			$response->contentExpires = time() + ($this->proxyConfig->maxCacheAgeSeconds - (time() - filemtime($cacheFileName)));
+			$response->contentLastModified = filemtime($cacheFileName);
+			
+			// Return the cached response object containing the content and metadata
+			return $response;
+		}
+
+		// Cache file does not exist or is expired, return false
+		return false;
+	}
+
+	/**
+	 * Function: cacheResponse
+	 * @param (string) $source
+	 * @param (string) $content
+	 * @return (boolean|null) false if caching is disabled, otherwise nothing
+	 * Function to cache a response if configured to do so
+	 */
+	private function cacheResponse($source, $content) {
+		// Return false if caching is disabled
+		if ($this->proxyConfig->maxCacheAgeSeconds == 0) return false;
+		
+		// Generate the cache file path for the given source URL
+		$cacheFileName = $this->generateCacheFilePath($source);
+
+		// Write the content to the cache file if the directory is writable
+		if (is_writable(dirname($cacheFileName))) {
+			file_put_contents($cacheFileName, $content);
+		}
+	}
+
+	/**
+	 * Function: isBase64Encoded
+	 * @param (string) $string
+	 * @return (boolean) isBase64Encoded
+	 * Function to test whether a string is Base64 encoded
+	 */
+	private function isBase64Encoded($string) {
+		// Return false if the string is empty
+		if (empty($string)) return false;
+
+		// Pad to a multiple of 4 if needed (= signs are often stripped from URLs)
+		$remainder = strlen($string) % 4;
+		if ($remainder !== 0) {
+			$string = str_pad($string, strlen($string) + (4 - $remainder), '=');
+		}
+
+		// Must match the Base64 character set (A-Z, a-z, 0-9, +, /) with optional padding "="
+		if (!preg_match('/^[A-Za-z0-9+\/]+=*$/', $string)) {
+			return false;
+		}
+
+		// Decode the string with strict mode enabled
+		$decoded = base64_decode($string, true);
+		if ($decoded === false) {
+			return false; // Decoding failed
+		}
+
+		// Check if the decoded value contains only printable characters
+		// (Optional, adjust this check based on your use case)
+		if (!preg_match('/^[\x20-\x7E]*$/', $decoded)) {
+			return false; // Decoded result contains non-printable characters
+		}
+
+		// Re-encode the decoded result and compare it to the padded string
+		return base64_encode($decoded) === $string;
+	}
+
+	/**
+	 * Function: getProxyConfiguration
+	 * @param (string) $pattern (the configuration match key or requested URL)
+	 * @return () nothing
+	 * Function to select the proxy configuration by name or URL pattern
+	 */
+	private function getProxyConfiguration($pattern) {
+		// Build the default proxy config object
+		$conf = new stdClass();
+		$conf->allowed = false;
+		$conf->name = "unknown";
+		$conf->maxCacheAgeSeconds = 0;
+
+		// Loop thru all of the proxy configurations to find the longest cache
+		// setting.  Use this to set the garbage collector max cache age
+		foreach ($this->allProxyConfigs as $key => $config) {
+			if (array_key_exists("maxCacheAgeSeconds", $config)) {
+				if (ctype_digit($config["maxCacheAgeSeconds"])) {
+					if (((int) $config["maxCacheAgeSeconds"]) > $this->proxyCacheFilesMaxAgeSeconds) {
+						$this->proxyCacheFilesMaxAgeSeconds = ((int) $config["maxCacheAgeSeconds"]);
+					}
+				}
+			}
+		}
+
+		// Loop thru all of the proxy configurations to find and return
+		// an EXACT match (i.e. [ICIS-FortisBC])
+		foreach ($this->allProxyConfigs as $key => $config) {
+			if (strtolower($pattern) == strtolower($key)) {
+				$conf->allowed = true;
+				$conf->name = $key;
+				$this->proxyConfig = (object) array_merge((array) $conf, (array) $config);
+				return;
+			}
+		}
+
+		// Match URL entries by hostname and an optional path boundary.
+		$parsedUrl = parse_url($pattern);
+		if (
+			$parsedUrl !== false &&
+			isset($parsedUrl["scheme"], $parsedUrl["host"]) &&
+			in_array(strtolower($parsedUrl["scheme"]), ["http", "https"], true) &&
+			!isset($parsedUrl["user"]) &&
+			!isset($parsedUrl["pass"])
+		) {
+			$requestHost = strtolower($parsedUrl["host"]);
+			$requestPath = $parsedUrl["path"] ?? "/";
+
+			// Loop through all proxy configurations to find a matching URL pattern
+			foreach ($this->allProxyConfigs as $url => $config) {
+				// Named proxies and full URLs are handled by the exact-match loop.
+				if (isset($config["targetEndPoint"]) || strpos($url, "://") !== false) {
+					continue;
+				}
+
+				// Parse the allowed URL to extract the host and path components
+				$allowedUrl = parse_url("https://" . $url);
+				if ($allowedUrl === false || !isset($allowedUrl["host"])) {
+					continue;
+				}
+
+				// Skip if the allowed URL does not have a valid host component
+				$allowedHost = strtolower($allowedUrl["host"]);
+
+				// Preserve the www alias without allowing arbitrary subdomains.
+				if ($requestHost !== $allowedHost && $requestHost !== "www." . $allowedHost) {
+					continue;
+				}
+
+				// Preserve the request path for comparison with the allowed path
+				$allowedPath = rtrim($allowedUrl["path"] ?? "", "/");
+
+				// Skip if the request path does not match the allowed path exactly or as a subpath
+				if ($allowedPath !== "" && $requestPath !== $allowedPath && strpos($requestPath, $allowedPath . "/") !== 0) {
+					continue;
+				}
+
+				// If we reach this point, the request matches the allowed host and path
+				$conf->allowed = true;
+				$conf->name = $url;
+				$this->proxyConfig = (object) array_merge((array) $conf, (array) $config);
+				return;
+			}
+		}
+
+		// Exit if the pattern is not allowed to be proxied, bail.
+		exitWithError(400, "Registered proxy calls only! [" . $pattern . "] not allowed");
+	}
+
+}
+
+?>

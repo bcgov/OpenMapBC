@@ -1,0 +1,374 @@
+
+<!-- Instructions -->
+<div class="mb-3">
+	<a tabindex="-1" data-bs-toggle="collapse" href="#cvrf-intructions-panel" role="button" aria-expanded="false"
+		aria-controls="cvrf-intructions-panel"
+		class="btn btn-sm btn-light btn-block col-12 shadow-sm cvrf-with-chevron">
+		<p class="d-flex align-items-center justify-content-between mb-0">Instructions<span
+				class="oi oi-chevron-bottom"></span></p>
+	</a>
+	<div id="cvrf-intructions-panel" class="collapse shadow-sm">
+		<div class="card">
+			<div class="card-body cvrf-instructions">
+				<b>Generate a route using the following functions:</b>
+				<ul>
+					<li><span class="oi oi-map-marker"></span> - Select a location from the map</li>
+					<li><span class="oi oi-info"></span> - Entering an address (e.g. 723 Smith Ave, Johnsonville)</li>
+					<li><span class="oi oi-info"></span> - Entering a keyword ('Border' for a list of border crossings)
+					</li>
+					<li><span class="oi oi-info"></span> - Entering a longitude &amp; latitude (e.g. -123.456, 78.9101112)</li>
+					<li><span class="oi oi-location"></span> - Using your current location</li>
+					<li><span class="oi oi-x"></span> - Remove a route point</li>
+					<li id="cvrf-route-point-add-instructions" style="display:none;"><span class="oi oi-plus"></span> -
+						Add a route point</li>
+				</ul>
+				<b>Lane Diagram:</b>
+				<div class="image-wrapper"><img src="configuration\cvrt\img\4403-Lane_Diagram-Final.jpg" alt="image"
+						style="height: 170px;"></div>
+
+			</div>
+		</div>
+	</div>
+</div>
+
+<form id="simple-router-form">
+
+	<!-- Route controls -->
+	<div class="row">
+		<div id="cvrf-route-points" class="col pe-1">
+			<!-- Route point inputs get inserted here -->
+		</div>
+
+		<!-- Route actions -->
+		<div class="col-sm-auto col-auto ps-1 text-end">
+			<!-- Reverse Route -->
+			<div class="mb-2">
+				<button tabindex="-1" id="cvrf-reverse-route-btn" class="btn btn-sm btn-outline-secondary" type="button" disabled
+					title="Reverse Route"><span class="oi oi-loop-square text-danger"></span></button>
+			</div>
+
+			<!-- Add Route Point Control (only shown if configured) -->
+			<div id="cvrf-route-point-add-div" class="mb-2" style="display:none;">
+				<button tabindex="-1" id="cvrf-route-point-add-btn" class="btn btn-sm btn-outline-secondary"
+					type="button" title="Add Route Point"><span class="oi oi-plus text-primary"></span></button>
+			</div>
+
+		</div>
+
+	</div>
+
+	<!-- Toolbar -->
+	<div class="cvrf-toolbox" role="toolbar" aria-label="Toolbar with button groups">
+		<div class="cvrf-toolbox-container" role="group" aria-label="Route display and file actions">
+			<div class="cvrf-toolbox-group cvrf-display-toolbox-group" role="group" aria-label="Route display">
+				<button title="Directions" id="cvrf-directions-btn" type="button"
+					class="btn btn-sm btn-outline-secondary">
+					<span class="oi oi-list" aria-hidden="true"></span>
+					<span class="cvrf-toolbox-button-label">Directions</span>
+				</button>
+				<button title="Override Restrictions" id="cvrf-override-restrictions-btn" type="button"
+					class="btn btn-sm btn-outline-secondary" style="display:none;" disabled>
+					<span class="oi oi-task" aria-hidden="true"></span>
+					<span class="cvrf-toolbox-button-label">Override</span>
+				</button>
+				<button title="Clear All" id="cvrf-clear-all-btn" type="button"
+					class="btn btn-sm btn-outline-secondary">
+					<span class="oi oi-x" aria-hidden="true"></span>
+					<span class="cvrf-toolbox-button-label">Clear All</span>
+				</button>
+			</div>
+			<div class="cvrf-toolbox-group cvrf-waypoint-toolbox-group" role="group" aria-label="Waypoint file tools">
+				<button title="Save Route" id="cvrf-download-route-btn" style="display:none;" type="button"
+					class="btn btn-sm btn-outline-secondary">
+					<img src="application/plugins/CVRestrictionFinder/img/save.png" alt="" class="cvrf-waypoint-btn-icon">
+					<span class="cvrf-toolbox-button-label">Save</span>
+				</button>
+				<button title="Load Route" id="cvrf-load-route-btn" style="display:none;" type="button"
+					class="btn btn-sm btn-outline-secondary">
+					<img src="application/plugins/CVRestrictionFinder/img/load.png" alt="" class="cvrf-waypoint-btn-icon">
+					<span class="cvrf-toolbox-button-label">Load</span>
+				</button>
+			</div>
+		</div>
+		<div class="cvrf-toolbox-route-container" role="group" aria-label="Route options">
+			<div class="form-check form-switch" id="cvrf-toggle-permittable-route-container">
+				<input class="form-check-input" type="checkbox" id="cvrf-toggle-permittable-route-switch">
+				<label class="form-check-label" id="cvrf-toggle-permittable-route-label"
+					for="cvrf-toggle-permittable-route-switch">Permittable Route</label>
+			</div>
+			<div class="form-check form-switch" id="cvrf-toggle-showOwnershipRoutes-container">
+				<input class="form-check-input" type="checkbox" id="cvrf-showOwnershipRoutes-btn">
+				<label class="form-check-label" for="cvrf-showOwnershipRoutes-btn">Route Ownership</label>
+			</div>
+			<div class="form-check form-switch" id="cvrf-toggle-dbc-closures-container" style="display:none;">
+				<input class="form-check-input" type="checkbox" id="cvrf-toggle-dbc-closures-switch">
+				<label class="form-check-label" for="cvrf-toggle-dbc-closures-switch">DriveBC Closures</label>
+			</div>
+		</div>
+	</div>
+
+	<div class="cvrf-restriction-toolbox" role="toolbar" aria-label="Restriction display options">
+		<div class="form-check form-switch cvrf-show-all-toggle" id="cvrf-show-all-restrictions-container">
+			<input class="form-check-input" type="checkbox" id="cvrf-show-all-restrictions-btn" disabled>
+			<label class="form-check-label" id="cvrf-show-all-restrictions-label"
+				for="cvrf-show-all-restrictions-btn">Show All Restriction Locations</label>
+		</div>
+		<div class="form-check form-switch cvrf-show-all-toggle" id="cvrf-show-temporary-restrictions-container" style="display:none;">
+			<input class="form-check-input" type="checkbox" id="cvrf-show-temporary-restrictions-btn" disabled>
+			<label class="form-check-label" for="cvrf-show-temporary-restrictions-btn">Show Temporary Restriction Locations</label>
+		</div>
+
+		<!-- Message div -->
+		<div id="cvrf-message" style="display:none;"> </div>
+	</div>
+
+	<input id="cvrf-waypoints-file-input" type="file" accept=".json,application/json" style="display:none;">
+
+	<!-- Dimensions -->
+	<div class="mb-3 cvrf-dimensions-section">
+		<div class="cvrf-section-label">Dimensions (m)</div>
+		<div id="cvrf-dimensions-panel" class="show shadow-sm">
+			<div class="card p-2">
+				<div class="cvrf-dimension-group">
+					<div class="form-floating" id="cvrf-width" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-width-input" value="0">
+						<label for="cvrf-width-input">Width</label>
+					</div>
+					<div class="form-floating" id="cvrf-height" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-height-input" value="0">
+						<label for="cvrf-height-input">Height</label>
+					</div>
+					<div class="form-floating" id="cvrf-length" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-length-input" value="0">
+						<label for="cvrf-length-input">Length</label>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Weights -->
+	<div class="mb-3">
+		<div class="cvrf-section-label">Weight (kg)</div>
+		<div id="cvrf-weights-panel" class="show shadow-sm">
+			<div class="card p-2">
+				<div class="cvrf-weight-group">
+					<div class="form-floating" id="cvrf-weight" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-weight-input" value="0">
+						<label for="cvrf-weight-input">Weight - GVW</label>
+					</div>
+					<div class="form-floating" id="cvrf-weight-SA" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-weight-SA-input" value="0">
+						<label for="cvrf-weight-SA-input">Weight - Single Axle</label>
+					</div>
+					<div class="form-floating" id="cvrf-weight-TanA" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-weight-TanA-input" value="0">
+						<label for="cvrf-weight-TanA-input">Weight - Tandem Axle</label>
+					</div>
+					<div class="form-floating" id="cvrf-weight-TriA" style="padding: 2px; display:block; display:none;">
+						<input type="number" class="form-control" id="cvrf-weight-TriA-input" value="0">
+						<label for="cvrf-weight-TriA-input">Weight - Tridem Axle</label>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="cvrf-distance-jurisdiction-section">
+		<div id="cvrf-permittable-distance-accordion" style="display:none;">
+			<a tabindex="-1" data-bs-toggle="collapse" href="#cvrf-permittable-distance-panel" role="button" aria-expanded="false"
+				aria-controls="cvrf-permittable-distance-panel"
+				class="btn btn-sm btn-light btn-block col-12 shadow-sm cvrf-with-chevron cvrf-distance-accordion-toggle">
+				<p class="d-flex align-items-center justify-content-between mb-0 gap-2">
+					<span class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 0;">
+						<span class="oi oi-dashboard cvrf-distance-accordion-icon"></span>
+						<span class="cvrf-distance-accordion-title">Permittable Distance</span>
+					</span>
+					<span class="oi oi-chevron-bottom"></span>
+				</p>
+			</a>
+			<div id="cvrf-permittable-distance-panel" class="collapse shadow-sm">
+				<div class="cvrf-route-summary-shell cvrf-distance-accordion-shell">
+					<div class="cvrf-permittable-distance-info">
+						<div class="cvrf-permittable-distance-text">
+							<div class="cvrf-permittable-distance-km" id="cvrf-permittable-total-distance">--</div>
+						</div>
+						<div class="cvrf-permittable-distance-chart">
+							<div class="progress cvrf-permittable-progress">
+								<div class="progress-bar bg-primary" id="cvrf-permittable-progress-bar" role="progressbar" style="width:0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+							</div>
+							<div class="cvrf-permittable-distance-pct" id="cvrf-permittable-total-pct">-- of total route</div>
+						</div>
+					</div>
+					<div class="cvrf-permittable-distance-calc">Calculated as BC Government + Federal distance (excludes Local roads and Ferry routes).</div>
+				</div>
+			</div>
+		</div>
+
+		<a tabindex="-1" data-bs-toggle="collapse" href="#cvrf-distance-jurisdiction-panel" role="button" aria-expanded="false"
+			aria-controls="cvrf-distance-jurisdiction-panel"
+			class="btn btn-sm btn-light btn-block col-12 shadow-sm cvrf-with-chevron cvrf-distance-accordion-toggle">
+			<p class="d-flex align-items-center justify-content-between mb-0 gap-2">
+				<span class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 0;">
+					<span class="oi oi-home cvrf-distance-accordion-icon"></span>
+					<span class="cvrf-distance-accordion-title">Distance by Jurisdiction</span>
+					<span id="cvrf-distance-jurisdiction-header-total" class="cvrf-distance-accordion-meta" style="display:none;">(Total:&nbsp;<span id="cvrf-distance-jurisdiction-header-total-value">0 km</span>)</span>
+				</span>
+				<span class="oi oi-chevron-bottom"></span>
+			</p>
+		</a>
+		<div id="cvrf-distance-jurisdiction-panel" class="collapse shadow-sm">
+			<div class="cvrf-route-summary-shell cvrf-distance-accordion-shell">
+				<div class="cvrf-summary-distance-row">
+					<div class="cvrf-summary-distance-pill">
+						<div class="cvrf-summary-distance-label">BC Government</div>
+						<div class="cvrf-summary-distance-value" id="cvrf-distance-summary-MOTT">0 km</div>
+					</div>
+					<div class="cvrf-summary-distance-pill">
+						<div class="cvrf-summary-distance-label">Federal</div>
+						<div class="cvrf-summary-distance-value" id="cvrf-distance-summary-Fed">0 km</div>
+					</div>
+					<div class="cvrf-summary-distance-pill">
+						<div class="cvrf-summary-distance-label">Local</div>
+						<div class="cvrf-summary-distance-value" id="cvrf-distance-summary-Local">0 km</div>
+					</div>
+					<div class="cvrf-summary-distance-pill">
+						<div class="cvrf-summary-distance-label">Ferry</div>
+						<div class="cvrf-summary-distance-value" id="cvrf-distance-summary-ferry">0 km</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Summary -->
+	<div class="mb-3">
+		<a tabindex="-1" data-bs-toggle="collapse" href="#cvrf-summary-panel" role="button" aria-expanded="false"
+			aria-controls="cvrf-summary-panel"
+			class="btn btn-sm btn-light btn-block col-12 shadow-sm cvrf-with-chevron cvrf-distance-accordion-toggle">
+			<p class="d-flex align-items-center justify-content-between mb-0 gap-2">
+				<span class="d-flex align-items-center gap-1 flex-grow-1" style="min-width: 0;">
+					<span id="cvrf-summary-bar-icon" class="cvrf-summary-bar-icon">
+						<span class="oi oi-check"></span>
+					</span>
+					<span id="cvrf-summary-bar-title" class="cvrf-summary-bar-title">No Restrictions Found</span>
+					<span id="cvrf-summary-bar-counts" class="cvrf-summary-bar-counts">0 Critical &middot; 0 Warnings</span>
+				</span>
+				<span class="d-flex align-items-center gap-1" style="white-space:nowrap;">
+					<span class="oi oi-chevron-bottom"></span>
+				</span>
+			</p>
+		</a>
+		<div id="cvrf-summary-panel" class="collapse shadow-sm">
+			<div class="cvrf-route-summary-shell">
+				<div class="cvrf-section-label">Restriction Counts</div>
+				<div class="cvrf-summary-kpi-row">
+					<div class="cvrf-summary-kpi-card" title="Total Locations">
+						<span class="oi oi-map-marker"></span>
+						<div class="cvrf-summary-kpi-value" id="cvrf-summary-structures-count">0</div>
+						<div class="cvrf-summary-kpi-label">Total Locations</div>
+					</div>
+					<div class="cvrf-summary-kpi-card" title="Critical Restrictions">
+						<img class="cvrf-summary-kpi-status-icon" src="application/plugins/CVRestrictionFinder/img/route-restriction-violation.png" alt="Critical restriction">
+						<div class="cvrf-summary-kpi-value" id="cvrf-total-restrictions-summary-text">0</div>
+						<div class="cvrf-summary-kpi-label">Critical</div>
+					</div>
+					<div class="cvrf-summary-kpi-card" title="Temporary Restrictions">
+						<img class="cvrf-summary-kpi-status-icon" src="application/plugins/CVRestrictionFinder/img/route-restriction-temporary.png" alt="Temporary restriction">
+						<div class="cvrf-summary-kpi-value" id="cvrf-total-restrictions-temporary-summary-text">0</div>
+						<div class="cvrf-summary-kpi-label">Temporary</div>
+					</div>
+					<div class="cvrf-summary-kpi-card" title="Caution Restrictions">
+						<img class="cvrf-summary-kpi-status-icon" src="application/plugins/CVRestrictionFinder/img/route-restriction-caution.png" alt="Caution restriction">
+						<div class="cvrf-summary-kpi-value" id="cvrf-total-restrictions-caution-summary-text">0</div>
+						<div class="cvrf-summary-kpi-label">Caution</div>
+					</div>
+					<div class="cvrf-summary-kpi-card" title="Information Restrictions">
+						<img class="cvrf-summary-kpi-status-icon" src="application/plugins/CVRestrictionFinder/img/route-restriction-info.png" alt="Information restriction">
+						<div class="cvrf-summary-kpi-value" id="cvrf-total-alert-summary-text">0</div>
+						<div class="cvrf-summary-kpi-label">Information</div>
+					</div>
+				</div>
+
+				<div class="cvrf-route-summary-top">
+					<div class="cvrf-section-label">Route Summary</div>
+					<div class="cvrf-summary-check-grid">
+						<div class="cvrf-summary-check-card">
+							<div class="cvrf-summary-check-title">Lowest Clearance</div>
+							<div class="cvrf-summary-check-value" id="cvrf-summary-lowest-clearance-value">--</div>
+							<div class="cvrf-summary-check-meta" id="cvrf-summary-lowest-clearance-context">No active structures</div>
+							<div class="cvrf-summary-check-meta" id="cvrf-summary-lowest-clearance-margin" style="display: none;">Safety Margin: --</div>
+						</div>
+						<div class="cvrf-summary-check-card">
+							<div class="cvrf-summary-check-title">Width Check</div>
+							<div class="cvrf-summary-check-value" id="cvrf-summary-width-check-value">--</div>
+							<div class="cvrf-summary-check-meta" id="cvrf-summary-width-check-required">Required: --</div>
+							<div class="cvrf-summary-check-status cvrf-status-na" id="cvrf-summary-width-check-status">Status: N/A</div>
+						</div>
+						<div class="cvrf-summary-check-card">
+							<div class="cvrf-summary-check-title">Length Check</div>
+							<div class="cvrf-summary-check-value" id="cvrf-summary-length-check-value">--</div>
+							<div class="cvrf-summary-check-meta" id="cvrf-summary-length-check-required">Required: --</div>
+							<div class="cvrf-summary-check-status cvrf-status-na" id="cvrf-summary-length-check-status">Status: N/A</div>
+						</div>
+						<div class="cvrf-summary-check-card">
+							<div class="cvrf-summary-check-title">Weight Check</div>
+							<div class="cvrf-summary-check-value" id="cvrf-summary-weight-check-value">--</div>
+							<div class="cvrf-summary-check-meta" id="cvrf-summary-weight-check-required">Required: --</div>
+							<div class="cvrf-summary-check-status cvrf-status-na" id="cvrf-summary-weight-check-status">Status: N/A</div>
+							<div class="cvrf-summary-weight-breakdown" id="cvrf-summary-weight-breakdown">
+								<div class="cvrf-summary-weight-row" id="cvrf-summary-weight-row-gvw" style="display: none;">
+									<span class="cvrf-summary-weight-row-label">GVW</span>
+									<span class="cvrf-summary-weight-row-value" id="cvrf-summary-weight-gvw-row-value">--</span>
+									<span class="cvrf-summary-weight-row-status cvrf-status-na" id="cvrf-summary-weight-gvw-row-status">N/A</span>
+								</div>
+								<div class="cvrf-summary-weight-row" id="cvrf-summary-weight-row-single" style="display: none;">
+									<span class="cvrf-summary-weight-row-label">Single</span>
+									<span class="cvrf-summary-weight-row-value" id="cvrf-summary-weight-single-row-value">--</span>
+									<span class="cvrf-summary-weight-row-status cvrf-status-na" id="cvrf-summary-weight-single-row-status">N/A</span>
+								</div>
+								<div class="cvrf-summary-weight-row" id="cvrf-summary-weight-row-tandem" style="display: none;">
+									<span class="cvrf-summary-weight-row-label">Tandem</span>
+									<span class="cvrf-summary-weight-row-value" id="cvrf-summary-weight-tandem-row-value">--</span>
+									<span class="cvrf-summary-weight-row-status cvrf-status-na" id="cvrf-summary-weight-tandem-row-status">N/A</span>
+								</div>
+								<div class="cvrf-summary-weight-row" id="cvrf-summary-weight-row-tridem" style="display: none;">
+									<span class="cvrf-summary-weight-row-label">Tridem</span>
+									<span class="cvrf-summary-weight-row-value" id="cvrf-summary-weight-tridem-row-value">--</span>
+									<span class="cvrf-summary-weight-row-status cvrf-status-na" id="cvrf-summary-weight-tridem-row-status">N/A</span>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+
+			</div>
+		</div>
+
+</form>
+
+
+<!-- Restrictions List -->
+<div id="restriction-list-container" class="">
+	<div id="restriction-list" class="card-deck mt-4"></div>
+</div>
+
+
+<!-- Credits -->
+<div class="cvrf-credits">
+	BC Address Geocoder &amp; BC Route Planner services provided by CSBC
+</div>
+
+<!-- Waypoint Template (hidden) -->
+<div class="cvrf-route-point input-group input-group-sm mb-2 cvrf-route-point cvrf-route-point-template"
+	style="display:none;">
+	<div class="cvrf-move-handle" title="Move"><span class="oi oi-menu"></span></div>
+	<button tabindex="-1" class="btn btn-outline-secondary cvrf-get-location-from-map-btn" type="button"
+		title="Define from map"><span class="oi oi-map-marker"></span></button>
+	<input type="text" class="form-control cvrf-location-input" placeholder="Enter route point">
+	<button tabindex="-1" class="btn btn-outline-secondary cvrf-get-geolocation-btn" type="button"
+		title="Use current location"><span class="oi oi-location text-success"></span></button>
+	<button tabindex="-1" class="btn btn-outline-secondary cvrf-delete-route-point-btn" type="button"
+		title="Remove route point"><span class="oi oi-x text-danger"></span></button>
+</div>

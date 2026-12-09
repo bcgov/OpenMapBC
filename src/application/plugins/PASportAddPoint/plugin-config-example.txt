@@ -1,0 +1,5 @@
+{
+	name: "PASportAddPoint",				// Plugin Class Name - DO NOT MODIFY [required]
+	enabled: true,							// toggle on/off
+	zonePosition: "top-right",				// default is top-right
+}
