@@ -1,7 +1,7 @@
 # OpenMapBC
 
 <p align="center">
-  <img src="doc/OpenMapBC-logo.png" alt="British Columbia and OpenMapBC logo" width="700">
+  <img src="doc/OpenMapBC-logo.png" alt="British Columbia and OpenMapBC logo">
 </p>
 
 OpenMapBC (OMBC) is a configurable web mapping platform for quickly deploying spatial data applications across multiple audiences and environments.
