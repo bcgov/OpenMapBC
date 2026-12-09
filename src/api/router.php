@@ -83,12 +83,6 @@ if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") exitWithSuccess();
  * ROUTE: /proxy
  * -------------------------
  */
-/**
- * Function: anonymous GET /proxy handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /proxy requests
- */
 $restApi->get("/proxy", function($request){
 	$src = $request->getUrlQueryParameter("src");
 	$proxy = new proxy(APP_REALM, $src);
@@ -100,12 +94,6 @@ $restApi->get("/proxy", function($request){
  * ROUTE: /sm/session
  * -------------------------
  */
-/**
- * Function: anonymous GET /sm/session handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /sm/session requests
- */
 $restApi->get("/sm/session", function($request){
 	$siteminder = new siteMinder();
 	$siteminder->respondWithJson();
@@ -116,22 +104,10 @@ $restApi->get("/sm/session", function($request){
  * ROUTE: /analytics
  * -------------------------
  */
-/**
- * Function: anonymous POST /analytics handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /analytics requests
- */
 $restApi->post("/analytics", function($request){
 	$analytics = new analytics(APP_REALM);
 	$analytics->recordEvents($request->rawPostData);
 });
-/**
- * Function: anonymous GET /analytics/token handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /analytics/token requests
- */
 $restApi->get("/analytics/token", function($request){
 	$analytics = new analytics(APP_REALM);	
 	$analytics->respondWithToken();
@@ -142,12 +118,6 @@ $restApi->get("/analytics/token", function($request){
  * ROUTE: /notifications
  * -------------------------
  */
-/**
- * Function: anonymous GET /notifications handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /notifications requests
- */
 $restApi->get("/notifications", function($request){
 	(new notification(APP_REALM))->respondWithJson();
 });
@@ -156,12 +126,6 @@ $restApi->get("/notifications", function($request){
  * -------------------------
  * ROUTE: /registered-applications.json
  * -------------------------
- */
-/**
- * Function: anonymous GET /registered-applications.json handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /registered-applications.json requests
  */
 $restApi->get("/registered-applications.json", function($request){
 	$registeredApplications = new registeredApplications(APP_REALM);
@@ -172,12 +136,6 @@ $restApi->get("/registered-applications.json", function($request){
  * -------------------------
  * ROUTE: /application-status/{config}
  * -------------------------
- */
-/**
- * Function: anonymous GET /application-status/{config} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /application-status/{config} requests
  */
 $restApi->get("/application-status/{config}", function($request){
 	$config = $request->getRouteParameter("config", "STRING");
@@ -190,12 +148,6 @@ $restApi->get("/application-status/{config}", function($request){
  * ROUTE: /url/{endpoint_key}
  * -------------------------
  */
-/**
- * Function: anonymous GET /url/{endpoint_key} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /url/{endpoint_key} requests
- */
 $restApi->get("/url/{endpoint_key}", function($request){
 	$endpointKey = $request->getRouteParameter("endpoint_key", "STRING");
 	$url = new url($endpointKey);
@@ -206,12 +158,6 @@ $restApi->get("/url/{endpoint_key}", function($request){
  * -------------------------
  * ROUTE: /configuration/{app_name}/{resource_path}
  * -------------------------
- */
-/**
- * Function: anonymous GET /configuration/{app_name}/{resource_path} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /configuration/{app_name}/{resource_path} requests
  */
 $restApi->get("/configuration/{app_name}/{resource_path}", function($request){
 	$appName = $request->getRouteParameter("app_name", "STRING");
@@ -235,12 +181,6 @@ $restApi->get("/configuration/{app_name}/{resource_path}", function($request){
  * ROUTE: /admin/whoami
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/whoami handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/whoami requests
- */
 $restApi->get("/admin/whoami", function($request){
 	$userId = null;
 	$userType = null;
@@ -254,12 +194,6 @@ $restApi->get("/admin/whoami", function($request){
  * ROUTE: /admin/app-realms
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/app-realms handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/app-realms requests
- */
 $restApi->get("/admin/app-realms", function($request){
 	$userId = null;
 	$userType = null;
@@ -272,12 +206,6 @@ $restApi->get("/admin/app-realms", function($request){
  * -------------------------
  * ROUTE: /admin/notifications
  * -------------------------
- */
-/**
- * Function: anonymous GET /admin/notifications handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/notifications requests
  */
 $restApi->get("/admin/notifications", function($request){
 	$userId = null;
@@ -293,13 +221,6 @@ $restApi->get("/admin/notifications", function($request){
 	}
 	exitWithJson(array("notifications" => $records), null, true);
 });
-
-/**
- * Function: anonymous POST /admin/notifications handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/notifications requests
- */
 $restApi->post("/admin/notifications", function($request){
 	$userId = null;
 	$userType = null;
@@ -310,13 +231,6 @@ $restApi->post("/admin/notifications", function($request){
 	if (json_last_error() !== JSON_ERROR_NONE || !is_object($payload)) exitWithError(400, "Invalid request body");
 	(new notificationManagement())->saveNotification(null, $realm, $payload, $actor);
 });
-
-/**
- * Function: anonymous PUT /admin/notifications/{id} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle PUT /admin/notifications/{id} requests
- */
 $restApi->put("/admin/notifications/{id}", function($request){
 	$userId = null;
 	$userType = null;
@@ -335,12 +249,6 @@ $restApi->put("/admin/notifications/{id}", function($request){
  * ROUTE: /admin/analytics/apps
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/analytics/apps handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/analytics/apps requests
- */
 $restApi->get("/admin/analytics/apps", function($request){
 	$userId = null;
 	$userType = null;
@@ -353,12 +261,6 @@ $restApi->get("/admin/analytics/apps", function($request){
  * -------------------------
  * ROUTE: /admin/analytics/{name}
  * -------------------------
- */
-/**
- * Function: anonymous GET /admin/analytics/{name} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/analytics/{name} requests
  */
 $restApi->get("/admin/analytics/{name}", function($request){
 	$userId = null;
@@ -375,12 +277,6 @@ $restApi->get("/admin/analytics/{name}", function($request){
  * ROUTE: /admin/configuration/apps
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/configuration/apps handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/configuration/apps requests
- */
 $restApi->get("/admin/configuration/apps", function($request){
 	$userId = null;
 	$userType = null;
@@ -390,13 +286,6 @@ $restApi->get("/admin/configuration/apps", function($request){
 	$configurationSync = new configurationResourceManagement($appRealm, "", $actorUsername, $userType);
 	$configurationSync->listApps();
 });
-
-/**
- * Function: anonymous POST /admin/configuration/apps handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/configuration/apps requests
- */
 $restApi->post("/admin/configuration/apps", function($request){
 	$userId = null;
 	$userType = null;
@@ -413,13 +302,6 @@ $restApi->post("/admin/configuration/apps", function($request){
 		isset($payload->displayName) ? $payload->displayName : ""
 	);
 });
-
-/**
- * Function: anonymous DELETE /admin/configuration/{app_name} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle DELETE /admin/configuration/{app_name} requests
- */
 $restApi->delete("/admin/configuration/{app_name}", function($request){
 	$userId = null;
 	$userType = null;
@@ -435,12 +317,6 @@ $restApi->delete("/admin/configuration/{app_name}", function($request){
  * ROUTE: /admin/configuration/{app_name}/resources
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/configuration/{app_name}/resources handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/configuration/{app_name}/resources requests
- */
 $restApi->get("/admin/configuration/{app_name}/resources", function($request){
 	$userId = null;
 	$userType = null;
@@ -451,13 +327,6 @@ $restApi->get("/admin/configuration/{app_name}/resources", function($request){
 	$configurationSync = new configurationResourceManagement($appRealm, $appName, $actorUsername, $userType);
 	$configurationSync->listResources();
 });
-
-/**
- * Function: anonymous POST /admin/configuration/{app_name}/resources handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/configuration/{app_name}/resources requests
- */
 $restApi->post("/admin/configuration/{app_name}/resources", function($request){
 	$userId = null;
 	$userType = null;
@@ -473,12 +342,6 @@ $restApi->post("/admin/configuration/{app_name}/resources", function($request){
  * -------------------------
  * ROUTE: /admin/configuration/{app_name}/activate
  * -------------------------
- */
-/**
- * Function: anonymous POST /admin/configuration/{app_name}/activate handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/configuration/{app_name}/activate requests
  */
 $restApi->post("/admin/configuration/{app_name}/activate", function($request){
 	$userId = null;
@@ -496,13 +359,6 @@ $restApi->post("/admin/configuration/{app_name}/activate", function($request){
 		isset($payload->version) ? $payload->version : 0
 	);
 });
-
-/**
- * Function: anonymous POST /admin/configuration/{app_name}/delete-version handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/configuration/{app_name}/delete-version requests
- */
 $restApi->post("/admin/configuration/{app_name}/delete-version", function($request){
 	$userId = null;
 	$userType = null;
@@ -519,13 +375,6 @@ $restApi->post("/admin/configuration/{app_name}/delete-version", function($reque
 		isset($payload->version) ? $payload->version : 0
 	);
 });
-
-/**
- * Function: anonymous GET /admin/configuration/{app_name}/resource handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/configuration/{app_name}/resource requests
- */
 $restApi->get("/admin/configuration/{app_name}/resource", function($request){
 	$userId = null;
 	$userType = null;
@@ -538,13 +387,6 @@ $restApi->get("/admin/configuration/{app_name}/resource", function($request){
 	$configurationSync = new configurationResourceManagement($appRealm, $appName, $actorUsername, $userType);
 	$configurationSync->getActiveResourceContent($path, $version);
 });
-
-/**
- * Function: anonymous PUT /admin/configuration/{app_name}/resource handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle PUT /admin/configuration/{app_name}/resource requests
- */
 $restApi->put("/admin/configuration/{app_name}/resource", function($request){
 	$userId = null;
 	$userType = null;
@@ -567,24 +409,11 @@ $restApi->put("/admin/configuration/{app_name}/resource", function($request){
  * ROUTE: /admin/users
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/users handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/users requests
- */
 $restApi->get("/admin/users", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
 	(new userManagement())->listUsers();
 });
-
-/**
- * Function: anonymous POST /admin/users handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/users requests
- */
 $restApi->post("/admin/users", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -600,13 +429,6 @@ $restApi->post("/admin/users", function($request){
 		property_exists($payload, "allowedAppRealms") ? $payload->allowedAppRealms : ""
 	);
 });
-
-/**
- * Function: anonymous DELETE /admin/users/{username} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle DELETE /admin/users/{username} requests
- */
 $restApi->delete("/admin/users/{username}", function($request){
 	$actorUsername = (new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -621,23 +443,11 @@ $restApi->delete("/admin/users/{username}", function($request){
  * ROUTE: /admin/environment-urls
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/environment-urls handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/environment-urls requests
- */
 $restApi->get("/admin/environment-urls", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
 	(new environmentUrlManagement())->listUrls();
 });
-/**
- * Function: anonymous POST /admin/environment-urls handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/environment-urls requests
- */
 $restApi->post("/admin/environment-urls", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -649,12 +459,6 @@ $restApi->post("/admin/environment-urls", function($request){
 		isset($payload->targetUrl) ? $payload->targetUrl : ""
 	);
 });
-/**
- * Function: anonymous PUT /admin/environment-urls/{endpoint_key} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle PUT /admin/environment-urls/{endpoint_key} requests
- */
 $restApi->put("/admin/environment-urls/{endpoint_key}", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -667,12 +471,6 @@ $restApi->put("/admin/environment-urls/{endpoint_key}", function($request){
 		isset($payload->targetUrl) ? $payload->targetUrl : ""
 	);
 });
-/**
- * Function: anonymous DELETE /admin/environment-urls/{endpoint_key} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle DELETE /admin/environment-urls/{endpoint_key} requests
- */
 $restApi->delete("/admin/environment-urls/{endpoint_key}", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -684,23 +482,11 @@ $restApi->delete("/admin/environment-urls/{endpoint_key}", function($request){
  * ROUTE: /admin/environment-keys
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/environment-keys handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/environment-keys requests
- */
 $restApi->get("/admin/environment-keys", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
 	(new environmentKeyManagement())->listKeys();
 });
-/**
- * Function: anonymous POST /admin/environment-keys handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/environment-keys requests
- */
 $restApi->post("/admin/environment-keys", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -712,12 +498,6 @@ $restApi->post("/admin/environment-keys", function($request){
 		isset($payload->apiKeyValue) ? $payload->apiKeyValue : null
 	);
 });
-/**
- * Function: anonymous PUT /admin/environment-keys/{key_name} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle PUT /admin/environment-keys/{key_name} requests
- */
 $restApi->put("/admin/environment-keys/{key_name}", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
@@ -730,23 +510,11 @@ $restApi->put("/admin/environment-keys/{key_name}", function($request){
 		isset($payload->apiKeyValue) ? $payload->apiKeyValue : null
 	);
 });
-/**
- * Function: anonymous DELETE /admin/environment-keys/{key_name} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle DELETE /admin/environment-keys/{key_name} requests
- */
 $restApi->delete("/admin/environment-keys/{key_name}", function($request){
 	(new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
 	(new environmentKeyManagement())->deleteKey($request->getRouteParameter("key_name", "STRING"));
 });
-/**
- * Function: anonymous GET /key/{key_name} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /key/{key_name} requests
- */
 $restApi->get("/key/{key_name}", function($request){
 	$keyName = $request->getRouteParameter("key_name", "STRING");
 	$key = new keyUrl($keyName);
@@ -758,12 +526,6 @@ $restApi->get("/key/{key_name}", function($request){
  * ROUTE: /admin/registered-applications
  * -------------------------
  */
-/**
- * Function: anonymous GET /admin/lookups/dashboard handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/lookups/dashboard requests
- */
 $restApi->get("/admin/lookups/dashboard", function($request){
 	$userId = null;
 	$userType = null;
@@ -771,13 +533,6 @@ $restApi->get("/admin/lookups/dashboard", function($request){
 
 	(new dashboardLookups())->listDashboardLookups();
 });
-
-/**
- * Function: anonymous GET /admin/registered-applications handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/registered-applications requests
- */
 $restApi->get("/admin/registered-applications", function($request){
 	$userId = null;
 	$userType = null;
@@ -786,12 +541,6 @@ $restApi->get("/admin/registered-applications", function($request){
 	$appRealm = (new userManagement())->requireAppRealm($userId, $request->getUrlQueryParameter("realm"));
 	(new registeredApplicationManagement($appRealm))->listApplications($actorUsername, $userType);
 });
-/**
- * Function: anonymous POST /admin/registered-applications handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/registered-applications requests
- */
 $restApi->post("/admin/registered-applications", function($request){
 	$userId = null;
 	$userType = null;
@@ -803,13 +552,6 @@ $restApi->post("/admin/registered-applications", function($request){
 	$appRealm = (new userManagement())->requireAppRealm($userId, $request->getUrlQueryParameter("realm"));
 	(new registeredApplicationManagement($appRealm))->saveApplication($payload, $actorUsername, $userType);
 });
-
-/**
- * Function: anonymous GET /admin/proxy-configs handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle GET /admin/proxy-configs requests
- */
 $restApi->get("/admin/proxy-configs", function($request){
 	$userId = null;
 	$userType = null;
@@ -817,12 +559,6 @@ $restApi->get("/admin/proxy-configs", function($request){
 	if ($userType !== "Administrator") exitWithError(403, "Administrator account required");
 	(new proxyConfigManagement($userId, $request->getUrlQueryParameter("realm")))->listConfigs();
 });
-/**
- * Function: anonymous POST /admin/proxy-configs handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle POST /admin/proxy-configs requests
- */
 $restApi->post("/admin/proxy-configs", function($request){
 	$userId = null;
 	$userType = null;
@@ -832,12 +568,6 @@ $restApi->post("/admin/proxy-configs", function($request){
 	if (json_last_error() !== JSON_ERROR_NONE || !is_object($payload)) exitWithError(400, "Invalid request body");
 	(new proxyConfigManagement($userId, $request->getUrlQueryParameter("realm")))->createConfig($payload);
 });
-/**
- * Function: anonymous PUT /admin/proxy-configs/{id} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle PUT /admin/proxy-configs/{id} requests
- */
 $restApi->put("/admin/proxy-configs/{id}", function($request){
 	$userId = null;
 	$userType = null;
@@ -847,12 +577,6 @@ $restApi->put("/admin/proxy-configs/{id}", function($request){
 	if (json_last_error() !== JSON_ERROR_NONE || !is_object($payload)) exitWithError(400, "Invalid request body");
 	(new proxyConfigManagement($userId, $request->getUrlQueryParameter("realm")))->updateConfig($request->getRouteParameter("id", "STRING"), $payload);
 });
-/**
- * Function: anonymous DELETE /admin/proxy-configs/{id} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle DELETE /admin/proxy-configs/{id} requests
- */
 $restApi->delete("/admin/proxy-configs/{id}", function($request){
 	$userId = null;
 	$userType = null;
@@ -860,13 +584,6 @@ $restApi->delete("/admin/proxy-configs/{id}", function($request){
 	if ($userType !== "Administrator") exitWithError(403, "Administrator account required");
 	(new proxyConfigManagement($userId, $request->getUrlQueryParameter("realm")))->deleteConfig($request->getRouteParameter("id", "STRING"));
 });
-
-/**
- * Function: anonymous PUT /admin/users/{username} handler
- * @param (restApi) $request
- * @return () nothing
- * Function to handle PUT /admin/users/{username} requests
- */
 $restApi->put("/admin/users/{username}", function($request){
 	$actorUsername = (new authorization())->isAdministratorRequest("OpenMapBC Admin");
 
