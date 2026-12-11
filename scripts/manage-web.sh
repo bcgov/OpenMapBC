@@ -11,6 +11,9 @@ REPO="https://github.com/bcgov/OpenMapBC.git"
 BRANCH="main"
 DOCKERFILE="compose/web/Dockerfile"
 CONFIG_SECRET="openmapbc-config"
+MIN_REPLICAS=2
+MAX_REPLICAS=5
+CPU_TARGET=75
 
 # --------------------------------------------------
 # Validate action
@@ -57,6 +60,7 @@ if [[ "$ACTION" == "remove" ]]; then
 
     echo ">>> Removing OpenMapBC..."
 
+    oc delete hpa "${APP}" --ignore-not-found
     oc delete route "${APP}" --ignore-not-found
     oc delete service "${APP}" --ignore-not-found
     oc delete deployment "${APP}" --ignore-not-found
@@ -185,6 +189,11 @@ echo "Using image: ${IMAGE}"
 
 echo ">>> Creating/updating Deployment..."
 
+REPLICAS=$(oc get deployment "${APP}" --ignore-not-found -o jsonpath='{.spec.replicas}')
+if [[ -z "$REPLICAS" ]] || (( REPLICAS < MIN_REPLICAS )); then
+    REPLICAS=$MIN_REPLICAS
+fi
+
 oc apply -f - <<EOF
 apiVersion: apps/v1
 kind: Deployment
@@ -193,17 +202,29 @@ metadata:
   labels:
     app: ${APP}
 spec:
-  replicas: 1
+  replicas: ${REPLICAS}
   selector:
     matchLabels:
       app: ${APP}
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   template:
     metadata:
       labels:
         app: ${APP}
     spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: ${APP}
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: ${APP}
           image: ${IMAGE}
@@ -212,6 +233,11 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
           volumeMounts:
             - name: app-config
               mountPath: /opt/app/config
@@ -227,6 +253,35 @@ spec:
         - name: app-config
           secret:
             secretName: ${CONFIG_SECRET}
+EOF
+
+# --------------------------------------------------
+# Create or update autoscaler
+# --------------------------------------------------
+
+echo ">>> Creating/updating HorizontalPodAutoscaler..."
+
+oc apply -f - <<EOF
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ${APP}
+  labels:
+    app: ${APP}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ${APP}
+  minReplicas: ${MIN_REPLICAS}
+  maxReplicas: ${MAX_REPLICAS}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: ${CPU_TARGET}
 EOF
 
 # --------------------------------------------------
@@ -299,3 +354,4 @@ echo "========================================"
 echo
 
 oc get pods -l app="${APP}"
+oc get hpa "${APP}"
