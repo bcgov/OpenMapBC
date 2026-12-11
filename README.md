@@ -28,8 +28,19 @@ oc create secret generic openmapbc-config \
   --from-file=app-conf.php=/dev/stdin \
   --dry-run=client -o yaml <<'PHP' | oc apply -f -
 <?php
+
+/**
+ * OpenMapBC configuration
+ *
+ * Stored outside the web-accessible DocumentRoot.
+ * Apache points to this file using OMBC_CONFIG_FILE.
+ *
+ */
+
+// Set the timezone
 date_default_timezone_set("America/Vancouver");
 
+// Application settings
 DEFINE("APP_REALM", "public");
 DEFINE("APP_ENVIRONMENT", "DEV");
 DEFINE("APP_DEFAULT_TITLE", "OpenMapBC");
@@ -37,6 +48,7 @@ DEFINE("APP_DEFAULT_DESCRIPTION", "A configurable and quickly deployable webmap 
 DEFINE("APP_DEFAULT_AUTHOR", "OpenMapBC Product Team");
 DEFINE("ADMIN_TOKEN_SECRET", "<unique-random-secret>");
 
+// Database connection settings
 DEFINE("DB_HOST", "<sql-server-hostname>");
 DEFINE("DB_PORT", 1433);
 DEFINE("DB_NAME", "<database-name>");
@@ -45,8 +57,11 @@ DEFINE("DB_RW_PASS", "<read-write-password>");
 DEFINE("DB_RO_USER", "<read-only-user>");
 DEFINE("DB_RO_PASS", "<read-only-password>");
 
+// Log settings
 DEFINE("LOG_ROOT", "/tmp");
 DEFINE("LOG_LEVEL", "INFO");
+
+?>
 PHP
 ```
 
