@@ -19,11 +19,14 @@ the optional seed scripts in [doc/database](doc/database/) before using them.
 
 ### Create the configuration Secret
 
-Create a PHP configuration file outside the repository and web root, such as
-`$HOME/openmapbc-config.php`. Replace the placeholders with your deployment
-settings:
+Replace the placeholders with your deployment settings and run this command in
+the selected OpenShift project. Entered secrets may remain in shell history;
+do not commit them to the repository.
 
-```php
+```bash
+oc create secret generic openmapbc-config \
+  --from-file=app-conf.php=/dev/stdin \
+  --dry-run=client -o yaml <<'PHP' | oc apply -f -
 <?php
 date_default_timezone_set("America/Vancouver");
 
@@ -44,15 +47,7 @@ DEFINE("DB_RO_PASS", "<read-only-password>");
 
 DEFINE("LOG_ROOT", "/tmp");
 DEFINE("LOG_LEVEL", "INFO");
-```
-
-Keep the file private and never commit real credentials or secrets. Create or
-update the Secret in the selected OpenShift project:
-
-```bash
-oc create secret generic openmapbc-config \
-  --from-file=app-conf.php="$HOME/openmapbc-config.php" \
-  --dry-run=client -o yaml | oc apply -f -
+PHP
 ```
 
 The deployment mounts the Secret outside the web root and Apache points
