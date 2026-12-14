@@ -1,0 +1,48 @@
+<form id="print-form">
+	<div id="print-location-group" class="mb-3" style="display:none;">
+		<button id="print-location" type="button" class="btn btn-outline-primary btn-sm">Choose print location on map</button>
+		<p class="small text-muted mb-0 mt-1">Pan and zoom the map, then confirm the center of the print area.</p>
+	</div>
+	<div class="mb-3"><label class="form-label" for="print-layout">Select Layout</label>
+		<select class="form-select form-select-sm" id="print-layout">
+			<option value="letter-landscape">Letter Landscape - 8.5 x 11</option>
+			<option value="letter-portrait">Letter Portrait - 8.5 x 11</option>
+			<option value="a4-landscape">A4 Landscape</option>
+			<option value="a4-portrait">A4 Portrait</option>
+			<option value="legal-landscape">Legal Landscape - 8.5 x 14</option>
+		</select>
+	</div>
+	<div class="mb-3"><label class="form-label" for="print-format">Output Format</label>
+		<select class="form-select form-select-sm" id="print-format"><option>Print / Save as PDF</option></select>
+	</div>
+	<div class="mb-3"><label class="form-label" for="print-dpi">Resolution</label>
+		<select class="form-select form-select-sm" id="print-dpi" disabled><option>Current displayed map resolution</option></select>
+	</div>
+	<div class="mb-3"><label class="form-label" for="print-grid">Grid</label>
+		<select class="form-select form-select-sm" id="print-grid"><option value="none">(None)</option><option value="geographic">Latitude / Longitude</option></select>
+	</div>
+	<div class="mb-3"><label class="form-label" for="print-scale">Map Scale</label>
+		<select class="form-select form-select-sm" id="print-scale" disabled>
+			<option value="current">Fitted print scale</option>
+		</select>
+	</div>
+	<div id="print-custom-scale-group" class="mb-3" style="display:none;">
+		<label class="form-label" for="print-custom-scale">Custom scale (1 : N)</label>
+		<input class="form-control form-control-sm" id="print-custom-scale" type="number" min="1" step="any" value="50000">
+	</div>
+	<p id="print-extent-note" class="small text-muted"></p>
+	<div class="mb-3"><label class="form-label" for="print-title">Title</label><textarea class="form-control form-control-sm" id="print-title" rows="2" maxlength="160"></textarea></div>
+	<div class="mb-3"><label class="form-label" for="print-datum">Datum / reference note</label><input class="form-control form-control-sm" id="print-datum" maxlength="100"><small class="text-muted">Label only; does not reproject the map.</small></div>
+	<fieldset class="mb-3"><legend class="fs-6">Map Items</legend>
+		<div class="form-check"><input class="form-check-input" id="print-legend" type="checkbox" checked><label class="form-check-label" for="print-legend">Legend (visible overlays)</label></div>
+		<div class="form-check"><input class="form-check-input" id="print-north" type="checkbox" checked><label class="form-check-label" for="print-north">North arrow</label></div>
+		<div class="form-check"><input class="form-check-input" id="print-scalebar" type="checkbox" checked><label class="form-check-label" for="print-scalebar">Scale bar</label></div>
+		<div class="form-check"><input class="form-check-input" id="print-logo" type="checkbox" checked><label class="form-check-label" for="print-logo">Application logo</label></div>
+		<div class="form-check"><input class="form-check-input" id="print-disclaimer" type="checkbox" checked><label class="form-check-label" for="print-disclaimer">Copyright / disclaimer</label></div>
+		<div class="form-check"><input class="form-check-input" id="print-keymap" type="checkbox"><label class="form-check-label" for="print-keymap">Key map (configured image)</label></div>
+	</fieldset>
+	<p id="print-help" class="small text-muted">The dashed outline shows exactly the centered area that will be printed. The area fills the selected layout without white bands. Print copies the displayed map without new WMS map requests; wait for layers to finish loading first. Scale is calculated for the outlined area. Custom scale and higher DPI are not available. Legends may request separate legend images. Allow popups, then use Print / Save as PDF in the new window.</p>
+	<div id="print-status" class="small mb-2" role="status" aria-live="polite"></div>
+	<button id="print-submit" type="submit" class="btn btn-primary btn-sm">Print</button>
+	<button id="print-cancel" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+</form>

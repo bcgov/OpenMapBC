@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #ddd; color: #111; font: 10pt Arial, sans-serif; }
+.print-toolbar { padding: 12px; text-align: center; }
+.print-toolbar button { padding: 8px 18px; margin: 0 6px; }
+.print-page { margin: 12px auto; padding: 6mm; border: .5mm solid #111; background: white; display: flex; gap: 4mm; overflow: hidden; }
+.print-map { flex: 1; min-width: 0; position: relative; border: .3mm solid #555; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.print-map-snapshot { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.print-map-canvas { display: block; width: 100%; height: 100%; }
+.print-map-image { display: block; width: 100%; height: 100%; }
+.print-north { position: absolute; right: 4mm; top: 4mm; width: 8mm; height: 12mm; }
+.print-sidebar { width: 48mm; flex: 0 0 48mm; display: flex; flex-direction: column; gap: 2mm; }
+.print-box { border: .3mm solid #555; padding: 2mm; overflow-wrap: anywhere; }
+.print-heading { text-align: center; margin: 0 0 2mm; font-size: 10pt; white-space: pre-wrap; }
+.print-logo { display: block; max-width: 38mm; max-height: 12mm; margin: 0 auto 2mm; }
+.print-legend-box { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.print-legend { flex: 1; min-height: 0; overflow: hidden; }
+.print-legend h3 { margin: 2mm 0 1mm; font-size: 8pt; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+.print-legend img { display: block; max-width: 100%; height: auto; }
+.print-legend-title { border-top: .3mm solid #555; border-bottom: .3mm solid #555; padding: 1mm; font-style: italic; }
+.print-scale { font-size: 8pt; margin-top: 2mm; }
+.print-scale-bar { border: .3mm solid #111; height: 2mm; background: linear-gradient(to right, #111 50%, white 50%); }
+.print-disclaimer { font-size: 7pt; white-space: pre-wrap; }
+.print-reference { font-size: 7pt; white-space: pre-wrap; }
+.print-keymap { display: block; width: 100%; max-height: 30mm; object-fit: contain; }
+.print-attribution { font-size: 6pt; }
+@media print {
+	body { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+	.print-toolbar { display: none; }
+	.print-page { margin: 0; break-inside: avoid; }
+}

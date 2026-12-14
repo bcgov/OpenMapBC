@@ -1,0 +1,278 @@
+<style>
+	/* ---------------------------------------------------------------- */
+	/* Tool selector grid                                               */
+	/* Responsive, containerized cards modelled after the Backgrounds   */
+	/* grid in the LayerController (auto-fill grid + selected border).  */
+	/* ---------------------------------------------------------------- */
+	.exp-tool-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+		gap: 8px;
+		padding-top: 4px;
+	}
+	.exp-tool-card {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: flex-start;
+		gap: 4px;
+		margin: 0;
+		padding: 10px 6px 8px 6px;
+		border: 1px solid #d6e1ec;
+		border-radius: 6px;
+		background: #fff;
+		cursor: pointer;
+		text-align: center;
+		overflow: hidden;
+	}
+	/* Highlight the selected tool (same pattern as lc-baselayer-control) */
+	.exp-tool-card:has(input:checked) {
+		border-color: #0d6efd;
+		background: #edf5ff;
+		box-shadow: 0 0 0 1px #0d6efd;
+	}
+	/* Keyboard focus ring for the hidden radio inside the card */
+	.exp-tool-card:focus-within {
+		outline: 2px solid #0d6efd;
+		outline-offset: 1px;
+	}
+	.exp-tool-card:hover {
+		border-color: #0d6efd;
+	}
+	/* Icon container scales with the card */
+	.exp-tool-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		min-height: 34px;
+		color: #0d6efd;
+	}
+	.exp-tool-icon .oi {
+		font-size: 26px;
+	}
+	.exp-tool-label {
+		font-size: 12px;
+		line-height: 1.2;
+		color: #23466b;
+		overflow-wrap: anywhere;
+	}
+	/* Visually hide the radio but keep it focusable/clickable */
+	.exp-tool-radio {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: 0;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	/* ---------------------------------------------------------------- */
+	/* Options panels (one per tool, shown below the tool grid)         */
+	/* ---------------------------------------------------------------- */
+	.exp-fieldset {
+		border-radius: 6px;
+		background: #fff;
+		margin-bottom: 12px;
+	}
+	.exp-fieldset legend {
+		float: none;
+		font-size: 15px;
+		font-weight: bold;
+		color: #23466b;
+		margin-bottom: 0px;
+	}
+	.exp-panel label.form-label {
+		font-size: 12px;
+		font-weight: bold;
+		margin-bottom: 2px;
+	}
+	.exp-panel .form-text {
+		font-size: 11px;
+	}
+	/* Inline note displayed beside a panel's action button */
+	.exp-action-note {
+		font-size: 12px;
+		font-style: italic;
+		color: #53677c;
+		margin-left: 8px;
+	}
+	/* Placeholder status message shown when an action button is clicked */
+	.exp-panel-status {
+		font-size: 12px;
+		margin-top: 6px;
+	}
+</style>
+
+<!-- ================= Tool selector ================= -->
+<fieldset class="border p-2 exp-fieldset">
+	<legend class="w-auto">Export Tools</legend>
+	<div class="exp-tool-grid" role="radiogroup" aria-label="Export tools">
+		<!-- Each card works like a Backgrounds card: a label wrapping a hidden radio -->
+		<label class="exp-tool-card" title="Print the map to PDF">
+			<input type="radio" name="exp-tool" value="print" class="exp-tool-radio">
+			<span class="exp-tool-icon"><span class="oi oi-print" aria-hidden="true"></span></span>
+			<span class="exp-tool-label">Print</span>
+		</label>
+		<label class="exp-tool-card" title="Export the map as an image">
+			<input type="radio" name="exp-tool" value="image" class="exp-tool-radio">
+			<span class="exp-tool-icon"><span class="oi oi-image" aria-hidden="true"></span></span>
+			<span class="exp-tool-label">Export Image</span>
+		</label>
+		<!-- <label class="exp-tool-card" title="Download provincial layers">
+			<input type="radio" name="exp-tool" value="layerdownload" class="exp-tool-radio">
+			<span class="exp-tool-icon"><span class="oi oi-data-transfer-download" aria-hidden="true"></span></span>
+			<span class="exp-tool-label">Provincial Layer Download</span>
+		</label> -->
+	</div>
+</fieldset>
+
+<!-- Export loads its print form and engine from this plugin's own assets. -->
+<fieldset class="border p-2 exp-fieldset exp-panel" id="exp-panel-print" style="display:none;">
+	<legend class="w-auto">Print</legend>
+	<div class="exp-print-content" role="status">Loading Print options...</div>
+</fieldset>
+
+<!-- ================= Print in Albers panel (mockup) ================= -->
+<fieldset class="border p-2 exp-fieldset exp-panel" id="exp-panel-albers" style="display:none;">
+	<legend class="w-auto">Print in Albers</legend>
+	<p class="form-text mt-0 mb-2">Generates a print re-projected to BC Albers (EPSG:3005).</p>
+	<div class="mb-2">
+		<label class="form-label" for="exp-albers-layout">Layout</label>
+		<select class="form-select form-select-sm" id="exp-albers-layout">
+			<option value="letter-landscape">Letter &ndash; Landscape</option>
+			<option value="letter-portrait">Letter &ndash; Portrait</option>
+			<option value="a4-landscape">A4 &ndash; Landscape</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-albers-scale">Scale</label>
+		<select class="form-select form-select-sm" id="exp-albers-scale">
+			<option value="current">Current map scale</option>
+			<option value="20000">1 : 20,000</option>
+			<option value="50000">1 : 50,000</option>
+			<option value="250000">1 : 250,000</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-albers-dpi">Resolution</label>
+		<select class="form-select form-select-sm" id="exp-albers-dpi">
+			<option value="96">96 DPI (screen)</option>
+			<option value="150">150 DPI</option>
+			<option value="300">300 DPI</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-albers-title">Map title</label>
+		<input type="text" class="form-control form-control-sm" id="exp-albers-title" maxlength="160">
+	</div>
+	<div class="mt-3">
+		<button type="button" class="btn btn-primary btn-sm exp-action-btn"><span class="oi oi-print" aria-hidden="true"></span> Generate Albers Print</button>
+		<span class="exp-action-note">Print in EPSG:3005</span>
+	</div>
+	<div class="exp-panel-status" role="status" aria-live="polite"></div>
+</fieldset>
+
+<!-- ================= GeoTIFF URL panel (mockup) ================= -->
+<fieldset class="border p-2 exp-fieldset exp-panel" id="exp-panel-geotiff" style="display:none;">
+	<legend class="w-auto">GeoTIFF URL</legend>
+	<p class="form-text mt-0 mb-2">Builds a shareable URL that returns the map as a georeferenced TIFF.</p>
+	<div class="mb-2">
+		<label class="form-label" for="exp-geotiff-extent">Extent</label>
+		<select class="form-select form-select-sm" id="exp-geotiff-extent">
+			<option value="current">Current map view</option>
+			<option value="custom">Custom (draw on map)</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-geotiff-resolution">Resolution</label>
+		<select class="form-select form-select-sm" id="exp-geotiff-resolution">
+			<option value="current">Current displayed resolution</option>
+			<option value="1">1 m / pixel</option>
+			<option value="5">5 m / pixel</option>
+			<option value="10">10 m / pixel</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-geotiff-crs">Coordinate system</label>
+		<select class="form-select form-select-sm" id="exp-geotiff-crs">
+			<option value="EPSG:3005">BC Albers (EPSG:3005)</option>
+			<option value="EPSG:3857">Web Mercator (EPSG:3857)</option>
+			<option value="EPSG:4326">WGS 84 (EPSG:4326)</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-geotiff-url">Generated URL</label>
+		<div class="input-group input-group-sm">
+			<input type="text" class="form-control" id="exp-geotiff-url" readonly placeholder="URL will appear here...">
+			<button class="btn btn-outline-secondary exp-action-btn" type="button" title="Copy URL"><span class="oi oi-clipboard" aria-hidden="true"></span></button>
+		</div>
+	</div>
+	<div class="mt-3">
+		<button type="button" class="btn btn-primary btn-sm exp-action-btn"><span class="oi oi-link-intact" aria-hidden="true"></span> Build URL</button>
+		<span class="exp-action-note">Copy link to GeoTIFF</span>
+	</div>
+	<div class="exp-panel-status" role="status" aria-live="polite"></div>
+</fieldset>
+
+<!-- Export the displayed basemap and visible layers as a single image. -->
+<fieldset class="border p-2 exp-fieldset exp-panel" id="exp-panel-image" style="display:none;">
+	<legend class="w-auto">Export Image</legend>
+	<div class="mb-2">
+		<label class="form-label" for="exp-image-format">Format</label>
+		<select class="form-select form-select-sm" id="exp-image-format">
+			<option value="png">PNG</option>
+			<option value="jpeg">JPEG</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-image-resolution">Resolution</label>
+		<select class="form-select form-select-sm" id="exp-image-resolution">
+			<option value="screen">Current screen resolution</option>
+			<option value="2x">2x dimensions (upscaled)</option>
+		</select>
+	</div>
+	<p class="form-text mb-2">Exports the displayed map and visible layers, without map controls or print decorations.
+		Wait for layers to finish loading. 2x enlarges the snapshot; it does not add map detail.
+		Layers must permit image export through CORS.</p>
+	<div class="mt-3">
+		<button id="exp-image-submit" type="button" class="btn btn-primary btn-sm"><span class="oi oi-image" aria-hidden="true"></span> Export Image</button>
+		<span class="exp-action-note">Save map as image</span>
+	</div>
+	<div class="exp-panel-status" role="status" aria-live="polite"></div>
+</fieldset>
+
+<!-- ================= Provincial Layer Download panel (mockup) ================= -->
+<fieldset class="border p-2 exp-fieldset exp-panel" id="exp-panel-layerdownload" style="display:none;">
+	<legend class="w-auto">Provincial Layer Download</legend>
+	<p class="form-text mt-0 mb-2">Download provincial datasets for the current map area.</p>
+	<div class="mb-2">
+		<label class="form-label" for="exp-download-layer">Layer</label>
+		<select class="form-select form-select-sm" id="exp-download-layer">
+			<option value="">Select a layer...</option>
+			<option value="roads">Digital Road Atlas</option>
+			<option value="bridges">Bridge Structures</option>
+			<option value="culverts">Culverts</option>
+			<option value="restrictions">CV Restrictions</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="exp-download-format">Format</label>
+		<select class="form-select form-select-sm" id="exp-download-format">
+			<option value="shp">Shapefile (SHP)</option>
+			<option value="kml">KML</option>
+			<option value="geojson">GeoJSON</option>
+			<option value="csv">CSV</option>
+		</select>
+	</div>
+	<div class="form-check mb-2">
+		<input class="form-check-input" id="exp-download-clip" type="checkbox" checked>
+		<label class="form-check-label" for="exp-download-clip">Clip to current map extent</label>
+	</div>
+	<div class="mt-3">
+		<button type="button" class="btn btn-primary btn-sm exp-action-btn"><span class="oi oi-data-transfer-download" aria-hidden="true"></span> Download</button>
+		<span class="exp-action-note">Download layer data</span>
+	</div>
+	<div class="exp-panel-status" role="status" aria-live="polite"></div>
+</fieldset>

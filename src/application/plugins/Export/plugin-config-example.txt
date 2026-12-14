@@ -1,0 +1,73 @@
+{
+	name: "Export",			// Plugin Class Name - DO NOT MODIFY [required]
+	tabName: "Export",		// Tab name [optional, defaults to "Export"]
+	enabled: true,			// Whether plugin is enabled [required]
+	printOptions: {			// Optional print layout and map metadata settings
+		// Default print logo: application/img/prov_marks/BCID_H_RGB_pos.svg
+		title: "OpenMapBC",
+		datum: "",
+		disclaimer: "For reference only. Not for navigation. Verify information with the source data provider."
+		// logoUrl: "configuration/default/print-logo.png",
+		// keyMapImageUrl: "configuration/default/key-map.png",
+		// keyMapTitle: "Key Map of British Columbia"
+	}
+},
+
+Add this entry to app.config.plugins.
+
+NOTES:
+The Export plugin presents a grid of export tool cards (Print, Print in Albers,
+GeoTIFF URL, Export Image, Provincial Layer Download). Selecting a card reveals
+an options panel for that tool below the grid.
+
+Print is included in the Export plugin. It uses OpenLayers print-to-scale mode:
+96, 150 or 300 DPI, current map scale (96 CSS
+pixels/inch), scale presets, or a custom 1:N denominator. Layout sets paper size
+and orientation. Scale is local ground scale at the map center, computed with
+ol.proj.getPointResolution, as in:
+https://openlayers.org/en/latest/examples/print-to-scale.html
+OpenLayers renders into a separate offscreen map with its own view and layer
+containers, sharing configured sources/styles. Output pixel dimensions are the
+physical map frame in inches multiplied by DPI; higher DPI is not an upscaled
+screen snapshot. The dashed outline matches the selected geographic area. When a fixed or custom print scale is selected,
+the live map zooms in or out to fit it without changing the selected scale,
+center or rotation. If the outline would later extend outside the map or across
+a control, the map zooms out as needed. If the area is too large for the map's zoom limits, an error
+is shown and the outline is hidden. Current map scale follows the map zoom, so
+if its outline does not fit, choose a fixed or custom scale instead. Changing DPI
+alone does not change the area. New imagery/features may be requested; failed
+loads stop printing with an error. Very wide extents can have scale distortion
+away from the center.
+On mobile, use Choose print location on map, pan and zoom, then select Use this
+location to return to the print options. The selected center remains available
+when the sidebar hides the map. Cancel restores the original map position.
+
+Allow popups, then choose Generate Print and Print / Save as PDF in the new
+window. Use matching paper/orientation, 100% scale, no margins and no browser
+headers/footers to preserve physical scale. Configure print title, datum,
+disclaimer, logo and key map through Export's optional printOptions object.
+Layer visibility limits and styles
+are evaluated at the 96-DPI logical print resolution. DOM overlays and WebGL
+layers are not supported. Print configuration is managed by Export; no separate
+Print plugin entry is needed.
+
+Export Image downloads the entire displayed map (basemap and visible layers) as
+PNG or JPEG using OpenLayers' temporary canvas target and rendercomplete event
+(https://openlayers.org/en/latest/examples/export-map.html). The original map
+target and size are restored even if export fails. Map controls, print decorations
+and DOM overlays are not included.
+Screen resolution uses the map viewport's pixel dimensions; 2x doubles those
+pixel dimensions by upscaling, not by requesting more map detail. Wait for layers
+to finish loading before exporting. Cross-origin imagery must allow canvas export
+through CORS; otherwise an explicit error is shown and no image is downloaded.
+WMS layers added through LayerController or restored from saved state now request
+CORS-enabled imagery. Reload the application to recreate previously added sources.
+Printing can still copy non-CORS imagery.
+
+The other three tools remain PLACEHOLDERS. Their option panels are UI mockups only
+and their action buttons report "not implemented yet".
+
+Serve tests.html through HTTP to run print integration and PNG/JPEG image export
+regressions using the existing application libraries.
+The WMS regression requests a small public image from openmaps.gov.bc.ca and
+requires that service to be available.
