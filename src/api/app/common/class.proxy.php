@@ -48,7 +48,7 @@ class proxy {
 	 */
 	function __construct($appRealm, $src) {
 		// Set the cache directory for proxy cache files
-		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "OMBC" . DIRECTORY_SEPARATOR . "proxy" . DIRECTORY_SEPARATOR;
+		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "proxy" . DIRECTORY_SEPARATOR;
 		
 		// Validate the application realm
 		if (!is_string($appRealm) || trim($appRealm) === "") exitWithError(500, "APP_REALM is not configured");

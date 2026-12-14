@@ -20,7 +20,7 @@ class analytics {
 	 */
 	function __construct($appRealm) {
 		// Initialize the cache directory for rate limiting and analytics tokens
-		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "OMBC" . DIRECTORY_SEPARATOR . "analytics" . DIRECTORY_SEPARATOR;
+		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "analytics" . DIRECTORY_SEPARATOR;
 
 		// Trim and validate the app realm
 		$this->appRealm = trim((string)$appRealm);

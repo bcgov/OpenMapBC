@@ -2482,13 +2482,13 @@ class LayerController {
 	showAddableLayerStyles(layer) {
 		var styles = layer.Style || [];
 		if (layer.layerAdderType || styles.length < 2) return;
-		this.renderStyleOptions($("#lc-layer-style-options"), styles, "lc-layer-style", null);
+		this.renderStyleOptions($("#lc-layer-style-options"), styles, "lc-layer-style", null, layer.sourceUrl);
 		$("#lc-layer-styles .lc-section-count").text(styles.length + " styles");
 		$("#lc-layer-styles").show();
 	}
 
 	// Render a style radio group with available, safe legend previews.
-	renderStyleOptions(container, styles, radioName, selectedStyleName) {
+	renderStyleOptions(container, styles, radioName, selectedStyleName, serviceUrl) {
 		container.empty();
 		var hasSelection = styles.some(function(style) { return (style.Name || "") === selectedStyleName; });
 		$.each(styles, function(index, style) {
@@ -2502,8 +2502,33 @@ class LayerController {
 			if (legend) {
 				var legendUrl = new URL(legend.OnlineResource, window.location.href);
 				if (/^https?:$/.test(legendUrl.protocol)) {
+					// WMS parameter names are case-insensitive, unlike URLSearchParams.
+					Array.from(legendUrl.searchParams.keys()).forEach(function(key) {
+						if (key.toLowerCase() === "style") legendUrl.searchParams.delete(key);
+					});
 					legendUrl.searchParams.set("STYLE", style.Name || "");
-					$("<img>").attr({ src: legendUrl.href, alt: "", loading: "lazy" }).on("error", function() {
+					var previewUrl = legendUrl;
+					var requestKey = Array.from(legendUrl.searchParams.keys()).find(function(key) {
+						return key.toLowerCase() === "request";
+					});
+					// Prefer the working WMS endpoint for generated legends, retaining static legend URLs.
+					if (serviceUrl && requestKey && legendUrl.searchParams.get(requestKey).toLowerCase() === "getlegendgraphic") {
+						var endpoint = new URL(serviceUrl, window.location.href);
+						if (/^https?:$/.test(endpoint.protocol)) {
+							var legendKeys = Array.from(legendUrl.searchParams.keys()).map(function(key) { return key.toLowerCase(); });
+							Array.from(endpoint.searchParams.keys()).forEach(function(key) {
+								if (legendKeys.indexOf(key.toLowerCase()) !== -1) endpoint.searchParams.delete(key);
+							});
+							legendUrl.searchParams.forEach(function(value, key) { endpoint.searchParams.append(key, value); });
+							previewUrl = endpoint;
+						}
+					}
+					$("<img>").attr({ src: previewUrl.href, alt: "", loading: "lazy" }).on("error", function() {
+						// Some services advertise a separate legend endpoint.
+						if (this.src !== legendUrl.href) {
+							this.src = legendUrl.href;
+							return;
+						}
 						$(this).replaceWith($("<small></small>").text("Preview unavailable"));
 					}).appendTo(card);
 				}
@@ -2771,7 +2796,9 @@ class LayerController {
 				"aria-label": "Layer style"
 			}).appendTo(content);
 			var currentStyle = source.getParams().STYLES || "";
-			this.renderStyleOptions(options, styles, "lc-overlay-style-" + layerId, currentStyle);
+			var sourceUrl = source instanceof ol.source.TileWMS ? (source.getUrls() || [])[0]
+				: typeof source.getUrl === "function" ? source.getUrl() : null;
+			this.renderStyleOptions(options, styles, "lc-overlay-style-" + layerId, currentStyle, sourceUrl);
 			initialStyle = options.find("input:checked").val();
 			// Selecting a style updates the map and any open legend immediately.
 			options.on("change", "input", function() {

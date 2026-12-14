@@ -26,7 +26,7 @@ class configurationResource {
 	 */
 	function __construct($appRealm, $appName, $resourcePath) {
 		// Initialize the cache directory for resource files
-		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "OMBC" . DIRECTORY_SEPARATOR . "resource" . DIRECTORY_SEPARATOR;
+		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "resource" . DIRECTORY_SEPARATOR;
 
 		// Transform parameters to strings and trim whitespace
 		$this->appRealm = trim((string)$appRealm);
