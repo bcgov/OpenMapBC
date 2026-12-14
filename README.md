@@ -62,7 +62,7 @@ The deployment mounts the Secret outside the web root and Apache points
 restart the pods:
 
 ```bash
-oc rollout restart deployment/openmapbc
+oc rollout restart deployment/openmapbc-web
 ```
 
 ### Run the scripts
@@ -80,11 +80,11 @@ bash scripts/rollback-web.sh
 bash scripts/manage-web.sh remove
 ```
 
-The deployment script builds from the remote repository's `main` branch, not
-local uncommitted changes. It creates a CPU autoscaler with 2 to 5 pods.
-Removal deletes the deployment resources but leaves the configuration Secret
-and database in place. Rollback changes the deployed image, not the Secret or
-database.
+The deployment resources are named `openmapbc-web`. The deployment script
+builds from the remote repository's `main` branch, not local uncommitted
+changes. It creates a CPU autoscaler with 2 to 5 pods. Removal deletes the
+deployment resources but leaves the configuration Secret and database in
+place. Rollback changes the deployed image, not the Secret or database.
 
 ## Documentation
 

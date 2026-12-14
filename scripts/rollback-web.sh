@@ -6,9 +6,9 @@ set -euo pipefail
 # Configuration
 # --------------------------------------------------
 
-APP="openmapbc"
-DEPLOYMENT="openmapbc"
-CONTAINER="openmapbc"
+APP="openmapbc-web"
+DEPLOYMENT="openmapbc-web"
+CONTAINER="openmapbc-web"
 
 # --------------------------------------------------
 # OpenShift project
@@ -122,7 +122,7 @@ echo
 # --------------------------------------------------
 
 CURRENT_IMAGE=$(oc get deployment "${DEPLOYMENT}" \
-    -o jsonpath='{.spec.template.spec.containers[?(@.name=="openmapbc")].image}')
+    -o jsonpath='{.spec.template.spec.containers[?(@.name=="openmapbc-web")].image}')
 
 echo "Currently deployed image:"
 echo "${CURRENT_IMAGE}"

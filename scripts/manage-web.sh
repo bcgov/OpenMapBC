@@ -6,7 +6,8 @@ set -euo pipefail
 # Configuration
 # --------------------------------------------------
 
-APP="openmapbc"
+APP="openmapbc-web"
+ROUTE_NAME="openmapbc"
 REPO="https://github.com/bcgov/OpenMapBC.git"
 BRANCH="main"
 DOCKERFILE="compose/web/Dockerfile"
@@ -64,7 +65,7 @@ if [[ "$ACTION" == "remove" ]]; then
     echo ">>> Removing OpenMapBC..."
 
     oc delete hpa "${APP}" --ignore-not-found
-    oc delete route "${APP}" --ignore-not-found
+    oc delete route "${ROUTE_NAME}" --ignore-not-found
     oc delete service "${APP}" --ignore-not-found
     oc delete deployment "${APP}" --ignore-not-found
     oc delete buildconfig "${APP}" --ignore-not-found
@@ -349,7 +350,7 @@ oc apply -f - <<EOF
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: ${APP}
+  name: ${ROUTE_NAME}
   labels:
     app: ${APP}
 spec:
