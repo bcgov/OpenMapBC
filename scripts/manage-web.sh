@@ -7,7 +7,7 @@ set -euo pipefail
 # --------------------------------------------------
 
 APP="openmapbc-web"
-ROUTE_NAME="openmapbc"
+HOSTNAME_PREFIX="openmapbc"
 REPO="https://github.com/bcgov/OpenMapBC.git"
 BRANCH="main"
 DOCKERFILE="compose/web/Dockerfile"
@@ -41,13 +41,13 @@ esac
 
 PROJ=$(oc project -q)
 
-SERVICE_HOSTNAME="${APP}-${PROJ}.apps.silver.devops.gov.bc.ca"
+SERVICE_HOSTNAME="${HOSTNAME_PREFIX}-${PROJ}.apps.silver.devops.gov.bc.ca"
 
 echo
 echo "========================================"
 echo " Application:  ${APP}"
 echo " Project:      ${PROJ}"
-echo " Hostname:     ${SERVICE_HOSTNAME}"
+echo " Hostname:     http://${SERVICE_HOSTNAME}"
 echo " Action:       ${ACTION}"
 echo "========================================"
 echo
@@ -65,7 +65,7 @@ if [[ "$ACTION" == "remove" ]]; then
     echo ">>> Removing OpenMapBC..."
 
     oc delete hpa "${APP}" --ignore-not-found
-    oc delete route "${ROUTE_NAME}" --ignore-not-found
+    oc delete route "${APP}" --ignore-not-found
     oc delete service "${APP}" --ignore-not-found
     oc delete deployment "${APP}" --ignore-not-found
     oc delete buildconfig "${APP}" --ignore-not-found
@@ -350,7 +350,7 @@ oc apply -f - <<EOF
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: ${ROUTE_NAME}
+  name: ${APP}
   labels:
     app: ${APP}
 spec:
