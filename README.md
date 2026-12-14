@@ -24,8 +24,8 @@ the selected OpenShift project. Entered secrets may remain in shell history;
 do not commit them to the repository.
 
 ```bash
-oc create secret generic openmapbc-config \
-  --from-file=app-conf.php=/dev/stdin \
+oc create secret generic openmapbc-web-conf \
+  --from-file=openmapbc-web-conf.php=/dev/stdin \
   --dry-run=client -o yaml <<'PHP' | oc apply -f -
 <?php
 
