@@ -203,6 +203,7 @@ metadata:
     app: ${APP}
 spec:
   replicas: ${REPLICAS}
+  minReadySeconds: 20
   selector:
     matchLabels:
       app: ${APP}
