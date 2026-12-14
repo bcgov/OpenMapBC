@@ -11,7 +11,10 @@ REPO="https://github.com/bcgov/OpenMapBC.git"
 BRANCH="main"
 DOCKERFILE="compose/web/Dockerfile"
 CONFIG_SECRET="openmapbc-config"
-MIN_REPLICAS=2
+CACHE_PVC="${APP}-cache"
+CACHE_PVC_SIZE="5Gi"
+CACHE_MOUNT_PATH="/var/cache/ombc"
+MIN_REPLICAS=3
 MAX_REPLICAS=5
 CPU_TARGET=75
 
@@ -66,6 +69,7 @@ if [[ "$ACTION" == "remove" ]]; then
     oc delete deployment "${APP}" --ignore-not-found
     oc delete buildconfig "${APP}" --ignore-not-found
     oc delete imagestream "${APP}" --ignore-not-found
+    oc delete pvc "${CACHE_PVC}" --ignore-not-found
 
     echo
     echo ">>> OpenMapBC removed."
@@ -83,6 +87,28 @@ if ! oc get secret "${CONFIG_SECRET}" >/dev/null 2>&1; then
     echo "Create the configuration Secret before deploying."
     exit 1
 fi
+
+# --------------------------------------------------
+# Create shared cache PVC
+# --------------------------------------------------
+
+echo ">>> Creating/updating shared cache PVC..."
+
+oc apply -f - <<EOF
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ${CACHE_PVC}
+  labels:
+    app: ${APP}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: netapp-file-standard
+  resources:
+    requests:
+      storage: ${CACHE_PVC_SIZE}
+EOF
 
 # --------------------------------------------------
 # Create ImageStream
@@ -243,6 +269,8 @@ spec:
             - name: app-config
               mountPath: /opt/app/config
               readOnly: true
+            - name: app-cache
+              mountPath: ${CACHE_MOUNT_PATH}
           resources:
             requests:
               cpu: 250m
@@ -254,6 +282,9 @@ spec:
         - name: app-config
           secret:
             secretName: ${CONFIG_SECRET}
+        - name: app-cache
+          persistentVolumeClaim:
+            claimName: ${CACHE_PVC}
 EOF
 
 # --------------------------------------------------
