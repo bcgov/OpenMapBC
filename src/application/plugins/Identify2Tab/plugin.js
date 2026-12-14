@@ -311,6 +311,8 @@ class Identify2Tab {
 	 * Function that adds the plugin tab to the sidebar
 	 */
 	identify(event) {
+		if (app.map.get("printLocationPicking")) return;
+
 		// Measuring uses map clicks for vertices, not feature identification.
 		if (app.plugins.Measure && app.plugins.Measure.isOn) return;
 

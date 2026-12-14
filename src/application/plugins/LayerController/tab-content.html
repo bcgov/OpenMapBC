@@ -26,11 +26,7 @@
 	}
 	.layer-switcher .lc-overlay-control {
 		position: relative;
-		display: grid;
-		grid-template-columns: 20px 16px minmax(0, 1fr) auto;
-		align-items: center;
-		column-gap: 6px;
-		padding: 3px 7px;
+		padding: 0;
 		margin: 0px 0;
 		border: 1px solid #d6e1ec;
 		border-radius: 0;
@@ -40,7 +36,15 @@
 		line-height: 1.5;
 		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
-	.layer-switcher .lc-overlay-control:has(.lc-overlay-chkbox:checked) {
+	/* Keep the selected background on the controls, separate from the legend. */
+	.layer-switcher .lc-overlay-header {
+		display: grid;
+		grid-template-columns: 20px 16px minmax(0, 1fr) auto;
+		align-items: center;
+		column-gap: 6px;
+		padding: 3px 7px;
+	}
+	.layer-switcher .lc-overlay-header:has(.lc-overlay-chkbox:checked) {
 		background: linear-gradient(90deg, #f0f6ff, #fff 75%);
 	}
 	.layer-switcher .lc-overlay-control:hover,
@@ -68,8 +72,7 @@
 	}
 	/* Keep the legend below the entire row without clipping dropdown menus. */
 	.lc-overlay-control .lc-legend {
-		grid-column: 1 / -1;
-		margin-top: 8px;
+		margin: 5px 7px 3px;
 		padding-top: 8px;
 		/* Align legend content with the label after the toggle, checkbox, and grid gaps. */
 		padding-left: 48px;
@@ -738,6 +741,7 @@
 
 <!-- Hidden template for overlay layer control -->
 <div class="form-check lc-overlay-control lc-overlay-template" style="display:none;">
+	<div class="lc-overlay-header">
 	<button type="button" class="lc-overlay-legend-btn" title="Toggle Legend" aria-label="Toggle legend" aria-expanded="false"></button>
 	<input type="checkbox" class="form-check-input lc-overlay-chkbox">
 	<label class="form-check-label"></label>
@@ -760,5 +764,6 @@
 			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-remove-menu-btn" type="button" style="display:none;"><span class="oi oi-trash lc-menu-icon"></span>Remove Layer</button>
 		</div>
 	</div>	
+	</div>
 	<div class="lc-legend" style="display:none;"><img/></div>
 </div>

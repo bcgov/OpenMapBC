@@ -424,6 +424,8 @@ class Identify2Popup {
 	 * Function that searches for features under click location
 	 */
 	identify(event) {
+		if (app.map.get("printLocationPicking")) return;
+
 		// Measuring uses map clicks for vertices, not feature identification.
 		if (app.plugins.Measure && app.plugins.Measure.isOn) return;
 
