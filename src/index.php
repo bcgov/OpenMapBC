@@ -107,7 +107,7 @@ ob_start("sanitize_output");
 		<script type="text/javascript" src="application/lib/bootbox-6.0.0/bootbox.min.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="application/lib/bootbox-6.0.0/bootbox.locales.min.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="application/lib/openlayers-10.11.0/ol.js?v=<?php echo $revision; ?>"></script>
-				<script type="text/javascript" src="application/lib/openlayers-10.11.0/ol-full-build-shim.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="application/lib/openlayers-10.11.0/ol-full-build-shim.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="application/lib/ol-mapbox-style-13.10.0/dist/olms.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="application/lib/proj4js-2.9.2/proj4.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="application/lib/turf-6.5.0/turf.min.js?v=<?php echo $revision; ?>"></script>

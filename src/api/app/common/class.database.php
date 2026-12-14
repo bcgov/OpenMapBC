@@ -8,6 +8,10 @@ class database {
 	private $dbName;
 	private $dbUser;
 	private $dbPass;
+	private $dbUserRO;
+	private $dbPassRO;
+	private $dbUserRW;
+	private $dbPassRW;
 	private $connectionType;
 	private $connectionName;
 	private $connectionId;
