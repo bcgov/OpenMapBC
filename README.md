@@ -29,14 +29,6 @@ oc create secret generic openmapbc-config \
   --dry-run=client -o yaml <<'PHP' | oc apply -f -
 <?php
 
-/**
- * OpenMapBC configuration
- *
- * Stored outside the web-accessible DocumentRoot.
- * Apache points to this file using OMBC_CONFIG_FILE.
- *
- */
-
 // Set the timezone
 date_default_timezone_set("America/Vancouver");
 
