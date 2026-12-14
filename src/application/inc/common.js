@@ -31,6 +31,209 @@ var Base64 = {
 }
 
 /**
+ * Create a map style while preserving its optional legend metadata.
+ */
+function createMapStyle(options) {
+	var styleOptions = Object.assign({}, options);
+	// Icon options create an OpenLayers image style; existing image styles remain supported.
+	if (Object.prototype.hasOwnProperty.call(options, "icon")) {
+		if (!options.icon || typeof options.icon !== "object" || Array.isArray(options.icon)) {
+			throw new TypeError("createMapStyle icon must be an options object");
+		}
+		if (options.image !== undefined) throw new Error("createMapStyle cannot use both icon and image");
+		styleOptions.image = new ol.style.Icon(options.icon);
+		delete styleOptions.icon;
+	}
+	var style = new ol.style.Style(styleOptions);
+	style.legendTitle = options.legendTitle;
+	style.legendIgnore = options.legendIgnore;
+	return style;
+}
+
+/**
+ * Render configured or feature-derived vector symbols for map legends.
+ */
+function renderMapVectorLegend(layer, legend, onEmpty) {
+	const resolution = app.map.getView().getResolution();
+	const entries = new Map();
+	// The bundled OpenLayers build does not export its image-state enum.
+	const imageState = { IDLE: 0, LOADED: 2, ERROR: 3 };
+	const geometryTypes = (geometry) => {
+		if (geometry.getType() === "GeometryCollection") {
+			return geometry.getGeometries().flatMap(geometryTypes);
+		}
+		const type = geometry.getType().replace(/^Multi/, "");
+		return ["Point", "LineString", "Polygon"].includes(type) ? [type] : [];
+	};
+	const fillKey = (fill) => fill ? fill.getColor() : null;
+	const strokeKey = (stroke) => stroke ? [
+		stroke.getColor(), stroke.getWidth(), stroke.getLineDash(),
+		stroke.getLineCap(), stroke.getLineJoin()
+	] : null;
+	const imageKey = (image) => {
+		const src = image.getSrc ? image.getSrc() : null;
+		const canvas = image.getImage(1);
+		// Canvas-backed icons have unique OpenLayers IDs even when their pixels match.
+		if (canvas && typeof canvas.toDataURL === "function") {
+			try {
+				return canvas.toDataURL();
+			} catch (error) {
+				if (error.name !== "SecurityError") throw error;
+				logger("WARN", "Vector legend: Unable to compare cross-origin legend icons");
+			}
+		}
+		return src;
+	};
+	const styleKey = (style, type) => {
+		const image = type === "Point" ? style.getImage() : null;
+		return [
+			type === "Polygon" ? fillKey(style.getFill()) : null,
+			type !== "Point" ? strokeKey(style.getStroke()) : null,
+			image ? [
+				imageKey(image),
+				image.getColor ? image.getColor() : null,
+				image.getRadius ? image.getRadius() : null,
+				image.getFill ? fillKey(image.getFill()) : null,
+				image.getStroke ? strokeKey(image.getStroke()) : null,
+				image.getScale(), image.getRotation(), image.getOpacity()
+			] : null
+		];
+	};
+	const styleTitle = (styles, type) => {
+		for (const style of styles) {
+			const image = type === "Point" ? style.getImage() : null;
+			if (type === "Point" ? !image :
+				type === "LineString" ? !style.getStroke() : !style.getFill() && !style.getStroke()) continue;
+			const title = style.legendTitle || (image && image.legendTitle);
+			if (typeof title === "string" && title.trim()) {
+				return title.trim();
+			}
+		}
+		return null;
+	};
+
+	const source = layer.getSource();
+	const features = source.getFeatures();
+	const configuredLegend = layer.get("legendStyle");
+	const clustered = source instanceof ol.source.Cluster;
+	// Feature-level styles take precedence over the layer's default style.
+	if (!configuredLegend) features.forEach((feature) => {
+		if (clustered && entries.size) return;
+		const geometry = feature.getGeometry();
+		if (!geometry) return;
+		const styleFunction = feature.getStyleFunction() || layer.getStyleFunction();
+		if (!styleFunction) return;
+		const result = styleFunction(feature, resolution);
+		const styles = result ? (Array.isArray(result) ? result : [result]).filter((style) => !style.legendIgnore) : [];
+		if (!styles.length) return;
+		geometryTypes(geometry).forEach((type) => {
+			const visible = styles.some((style) => type === "Point" ? style.getImage() :
+				type === "LineString" ? style.getStroke() : style.getFill() || style.getStroke());
+			if (!visible) return;
+			// Group matching symbols even when features use different style objects.
+			const label = styleTitle(styles, type);
+			const key = JSON.stringify([type, label, styles.map((style) => styleKey(style, type))]);
+			if (!entries.has(key)) entries.set(key, { type: type, styles: styles, label: label });
+		});
+	});
+
+	// A configured legend style is independent of clustering and feature loading.
+	if (configuredLegend || (!features.length && !layer.dropped)) {
+		const configured = configuredLegend || layer.getStyle();
+		const styles = Array.isArray(configured) ? configured : [configured];
+		if (styles.length && styles.every((style) => style instanceof ol.style.Style)) {
+			if (styles.some((style) => style.getImage())) {
+				entries.set("fixed-point", { type: "Point", styles: styles, label: styleTitle(styles, "Point") });
+			}
+			if (!clustered && styles.some((style) => style.getFill() || style.getStroke())) {
+				const type = styles.some((style) => style.getFill()) ? "Polygon" : "LineString";
+				entries.set("fixed-style", { type: type, styles: styles, label: styleTitle(styles, type) || "Style" });
+			}
+		} else if (configuredLegend) {
+			logger("ERROR", "Vector legend: Invalid legendStyle for " + layer.get("title"));
+		}
+	}
+
+	legend.empty();
+	if (!entries.size) {
+		legend.text("No visible styles available");
+		return false;
+	}
+	const counts = {};
+	const indexes = {};
+	entries.forEach((entry) => { counts[entry.type] = (counts[entry.type] || 0) + 1; });
+	entries.forEach((entry) => {
+		indexes[entry.type] = (indexes[entry.type] || 0) + 1;
+		const label = entry.label || (entry.type === "LineString" ? "Line" : entry.type);
+		const row = $("<div>").css({ display: "flex", alignItems: "center", gap: "6px" });
+		const canvas = document.createElement("canvas");
+		canvas.width = 40;
+		canvas.height = 28;
+		row.append(canvas).append($("<span>").text(
+			label + (!entry.label && counts[entry.type] > 1 ? " " + indexes[entry.type] : "")
+		));
+		legend.append(row);
+
+		const draw = () => {
+			const context = canvas.getContext("2d");
+			context.clearRect(0, 0, canvas.width, canvas.height);
+			const renderer = ol.render.toContext(context, { pixelRatio: 1 });
+			entry.styles.forEach((original) => {
+				const style = original.clone();
+				style.setText(undefined);
+				let geometry;
+				if (entry.type === "Point") {
+					const image = style.getImage();
+					if (!image || image.getImageState() !== imageState.LOADED) return;
+					const size = image.getSize();
+					const scale = image.getScaleArray();
+					const factor = size ? Math.min(1, 24 / (size[0] * Math.abs(scale[0])), 24 / (size[1] * Math.abs(scale[1]))) : 1;
+					image.setScale([scale[0] * factor, scale[1] * factor]);
+					const anchor = image.getAnchor();
+					geometry = new ol.geom.Point(size && anchor ? [
+						20 + (anchor[0] - size[0] / 2) * scale[0] * factor,
+						14 + (anchor[1] - size[1] / 2) * scale[1] * factor
+					] : [20, 14]);
+				} else if (entry.type === "LineString") {
+					geometry = new ol.geom.LineString([[4, 14], [36, 14]]);
+				} else {
+					geometry = new ol.geom.Polygon([[[5, 5], [35, 5], [35, 23], [5, 23], [5, 5]]]);
+				}
+				renderer.setStyle(style);
+				renderer.drawGeometry(geometry);
+			});
+		};
+		// Icons can still be loading when the legend is opened.
+		const images = entry.type === "Point"
+			? entry.styles.map((style) => style.getImage()).filter(Boolean) : [];
+		images.forEach((image) => {
+			if (image.getImageState() === imageState.IDLE) image.load();
+		});
+		draw();
+		Promise.all(images.map((image) => image.ready())).then(() => {
+			if (images.some((image) => image.getImageState() === imageState.ERROR)) {
+				logger("WARN", "Vector legend: Unable to load an icon");
+			}
+			if (images.length && images.every((image) => image.getImageState() === imageState.ERROR)) {
+				// Ignore results for a legend that has since been replaced.
+				if (row[0].parentNode === legend[0]) {
+					row.remove();
+					if (!legend.children().length) {
+						legend.hide();
+						if (onEmpty) onEmpty();
+					}
+				}
+				return;
+			}
+			draw();
+		}).catch((error) => {
+			logger("ERROR", "Vector legend: Unable to render - " + error.message);
+		});
+	});
+	return true;
+}
+
+/**
  * Function: showMapSpinner
  * @param () none
  * @returns () nothing
@@ -3760,43 +3963,50 @@ function downloadFile(filePath){
 
 /**
  * Function: getGeoLocation
- * @param (function) callback function
+ * @param (function) callback function receiving coordinates and an optional error
+ * @param (object) options optional browser geolocation options
  * @returns () nothing
  * Function that gets and the user's device location and runs a callback with the resultant coordinates (lon/lat)
  */
-function getGeoLocation(callback) {
+function getGeoLocation(callback, options) {
+	var geoLocationError = function(error) {
+		logger("ERROR", "Geolocation: " + error.message);
+		callback([], error);
+	};
 	// Get current location if possible
 	if (navigator.geolocation) {
-		var options = {
+		var locationOptions = Object.assign({
 			enableHighAccuracy: true,
 			timeout: 5000,
 			maximumAge: 0
-		};
+		}, options);
 		var geoLocationSuccess = function(position) {
 			callback([position.coords.longitude, position.coords.latitude]);
 		}
-		var geoLocationError = function(error) {
-			callback([]);
-		}
-		navigator.geolocation.getCurrentPosition(geoLocationSuccess, geoLocationError, options);
+		navigator.geolocation.getCurrentPosition(geoLocationSuccess, geoLocationError, locationOptions);
 	} else {
-		callback([]);
+		geoLocationError({ code: 0, message: "Geolocation is not supported by this browser." });
 	}
 }
 
 /**
  * Function: showGeoLocationOnMap
- * @param () none
+ * @param (integer) zoomToZoomLevel retained for compatibility (unused)
+ * @param (array) geoLoc optional longitude/latitude from an existing location request
  * @returns () nothing
  * Function that shows the current device's location on the map
  */
-function showGeoLocationOnMap(zoomToZoomLevel) {
-	getGeoLocation(function(geoLoc){
+function showGeoLocationOnMap(zoomToZoomLevel, geoLoc) {
+	var showLocation = function(geoLoc) {
+		if (geoLoc.length !== 2) return;
 		var geoLocInMapCoords = ol.proj.transform(geoLoc, "EPSG:4326", app.map.getView().getProjection().getCode());
 		var geoLocFeature = new ol.Feature({ geometry: new ol.geom.Point(geoLocInMapCoords) });
 		app.currentLocationLayer.getSource().clear();
 		app.currentLocationLayer.getSource().addFeature(geoLocFeature);
-	});
+	};
+	// Reuse an acquired position when supplied, rather than asking the device again.
+	if (geoLoc === undefined) getGeoLocation(showLocation);
+	else showLocation(geoLoc);
 }
 
 /**
@@ -3812,12 +4022,13 @@ function removeGeoLocationFromMap() {
 /**
  * Function: zoomToGeoLocation
  * @param (integer) zoom level
+ * @param (array) geoLoc optional longitude/latitude from an existing location request
  * @returns () nothing
  * Function that zooms to the current devices location (to a zoom level specified)
  */
-function zoomToGeoLocation(zoomLevel) {
-	getGeoLocation(function(geoLoc){
-		if (geoLoc.length != 0) {
+function zoomToGeoLocation(zoomLevel, geoLoc) {
+	var zoomToLocation = function(geoLoc) {
+		if (geoLoc.length === 2) {
 			var geoLocInMapCoords = ol.proj.transform(geoLoc, "EPSG:4326", app.map.getView().getProjection().getCode());
 			var geoLocFeature = new ol.Feature({ geometry: new ol.geom.Point(geoLocInMapCoords) });
 			if (isInt(zoomLevel)) {
@@ -3825,7 +4036,10 @@ function zoomToGeoLocation(zoomLevel) {
 				app.map.getView().setZoom(zoomLevel);
 			}
 		}
-	});
+	};
+	// Keep existing callers working while allowing marker and zoom to share a fix.
+	if (geoLoc === undefined) getGeoLocation(zoomToLocation);
+	else zoomToLocation(geoLoc);
 }
 
 /**

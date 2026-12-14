@@ -9,9 +9,8 @@ class configurationResource {
 	private $resourcePath;
 	private $configurationRoot;
 	private $resource;
-	private $cacheDirectory;
-	private $cacheDirectoryLock;
-	private $cacheDirectoryName = "OMBC_RESOURCE_CACHE"; // folder within system temp holding cached database resources
+	private $cacheDir;
+	private $cacheDirLock;
 	private $cacheFilePath;
 	private static $binaryContentPrefix = "BINARY_BASE64_V1__:";
 	private $cacheMaxBytes = 52428800; // 50 MB - maximum size for cache before considered too large
@@ -26,6 +25,9 @@ class configurationResource {
 	 * Constructor
 	 */
 	function __construct($appRealm, $appName, $resourcePath) {
+		// Initialize the cache directory for resource files
+		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "OMBC" . DIRECTORY_SEPARATOR . "resource" . DIRECTORY_SEPARATOR;
+
 		// Transform parameters to strings and trim whitespace
 		$this->appRealm = trim((string)$appRealm);
 		$this->appName = trim((string)$appName);
@@ -133,25 +135,27 @@ class configurationResource {
 	 * Function to open and lock the cache file for the requested resource
 	 */
 	private function openCache() {
-		// Determine the cache directory path
-		$directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $this->cacheDirectoryName;
-		
+		if (is_link(dirname($this->cacheDir))) {
+			logWarn("Resource cache parent directory is a symbolic link");
+			return false;
+		}
+
 		// Ensure the cache directory exists and is writable
-		if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) {
+		if (!is_dir($this->cacheDir) && !@mkdir($this->cacheDir, 0700, true) && !is_dir($this->cacheDir)) {
 			logWarn("Could not create resource cache directory");
 			return false;
 		}
 
 		// Ensure the cache directory is not a symbolic link
-		if (is_link($directory)) {
+		if (is_link($this->cacheDir)) {
 			logWarn("Resource cache directory is a symbolic link");
 			return false;
 		}
 
 		// Ensure the cache directory has appropriate permissions and ownership on non-Windows systems
 		if (DIRECTORY_SEPARATOR !== "\\") {
-			$permissions = @fileperms($directory);
-			$owner = @fileowner($directory);
+			$permissions = @fileperms($this->cacheDir);
+			$owner = @fileowner($this->cacheDir);
 			if ($permissions === false || ($permissions & 0077) !== 0 ||
 				(function_exists("posix_geteuid") && ($owner === false || $owner !== posix_geteuid()))) {
 				logWarn("Resource cache directory is not private");
@@ -160,7 +164,7 @@ class configurationResource {
 		}
 
 		// Determine the lock file path and open it for exclusive access
-		$lockPath = $directory . DIRECTORY_SEPARATOR . ".lock";
+		$lockPath = $this->cacheDir . DIRECTORY_SEPARATOR . ".lock";
 		if (is_link($lockPath)) {
 			logWarn("Resource cache directory lock is a symbolic link");
 			return false;
@@ -178,15 +182,14 @@ class configurationResource {
 			return false;
 		}
 
-		// Store the cache directory and lock handle for later use
-		$this->cacheDirectory = $directory;
-		$this->cacheDirectoryLock = $directoryLock;
+		// Store the lock handle for later use
+		$this->cacheDirLock = $directoryLock;
 		$key = hash("sha256", serialize(array(
 			__DIR__, DB_HOST, DB_PORT, DB_NAME, $this->appRealm, $this->appName, $this->resourcePath
 		)));
 
 		// Determine the cache file path based on the computed key
-		$file = $directory . DIRECTORY_SEPARATOR . $key;
+		$file = $this->cacheDir . DIRECTORY_SEPARATOR . $key;
 		if (is_link($file)) {
 			logWarn("Resource cache file is a symbolic link");
 			$this->closeCacheDirectory(false);
@@ -221,13 +224,13 @@ class configurationResource {
 	 * Function to release the directory lock and optionally collect idle cache files
 	 */
 	private function closeCacheDirectory($collect) {
-		if (!is_resource($this->cacheDirectoryLock)) return;
-		flock($this->cacheDirectoryLock, LOCK_UN);
+		if (!is_resource($this->cacheDirLock)) return;
+		flock($this->cacheDirLock, LOCK_UN);
 		if ($collect && mt_rand(1, 100) === 1) {
-			garbageCollector($this->cacheDirectory, $this->cacheMaxIdleSeconds, '/\A[a-f0-9]{64}\z/', $this->cacheDirectoryLock);
+			garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/\A[a-f0-9]{64}\z/', $this->cacheDirLock);
 		}
-		fclose($this->cacheDirectoryLock);
-		$this->cacheDirectoryLock = null;
+		fclose($this->cacheDirLock);
+		$this->cacheDirLock = null;
 	}
 
 	/**

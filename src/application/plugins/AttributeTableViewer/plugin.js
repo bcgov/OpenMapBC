@@ -35,14 +35,9 @@ class AttributeTableViewer {
 		const priorSearchValue = preserveFilters ? $("#ATV-search-input").val() : "";
 		const flaggedWasActive = preserveFilters ? $("#ATV-show-flagged").hasClass("active") : false;
 
-		const layerTitle = $activeBtn.text();
-		const layer = app.map
-			.getLayers()
-			.getArray()
-			.find(function (l) {
-				return l.get("title") === layerTitle;
-			});
+		const layer = $activeBtn.data("layer");
 		if (!layer) return false;
+		if (!app.map.getLayers().getArray().includes(layer)) return false;
 
 		let editableLayer = false;
 		if (app.plugins.LayerEditor && app.plugins.LayerEditor.editableLayer) {
@@ -72,12 +67,13 @@ class AttributeTableViewer {
 	 * @returns (array) results
 	 * Function that executes the search
 	 */
-	getConfiguredLayers() {
+	getConfiguredLayers(selectedLayer) {
 		// Clear content of layer list and feature table
 		$("#ATV-layer-list").empty();
 		$("#ATV-feature-table").html("");
 
 		const toggledTitle = app.plugins.AttributeTableViewer.toggledLayers;
+		const activeLayer = selectedLayer || this.activeLayer;
 
 		// Iterate over map layers
 		$.each(app.map.getLayers().getArray(), function (index, layer) {
@@ -85,7 +81,8 @@ class AttributeTableViewer {
 				const title = layer.get("title");
 
 				// Create the button
-				var appButton = $("<button type='button' class='ATV-layer-button btn btn-outline-secondary toggle-btn' style='margin-right: 4px;' id='attribute-table-button-" + title + "'>" + title + "</button>");
+				var appButton = $("<button type='button' class='ATV-layer-button btn btn-outline-secondary toggle-btn' style='margin-right: 4px;'></button>")
+					.attr("id", "attribute-table-button-" + title).text(title).data("layer", layer);
 				$("#ATV-layer-list").append(appButton);
 
 				// Attach click handler
@@ -93,6 +90,17 @@ class AttributeTableViewer {
 					$(".ATV-layer-button").removeClass("active");
 					$(this).addClass("active");
 					app.plugins.AttributeTableViewer.toggledLayers = title;
+					const viewer = app.plugins.AttributeTableViewer;
+					// Follow the selected layer when its initially requested features arrive.
+					if (viewer.activeLayerSource && viewer.activeLayerLoadHandler) {
+						viewer.activeLayerSource.un("featuresloadend", viewer.activeLayerLoadHandler);
+					}
+					viewer.activeLayer = layer;
+					viewer.activeLayerSource = layer.getSource();
+					viewer.activeLayerLoadHandler = function() {
+						viewer.refreshActiveLayerTable({ preserveFilters: true });
+					};
+					viewer.activeLayerSource.on("featuresloadend", viewer.activeLayerLoadHandler);
 
 					let editableLayer = false;
 
@@ -117,7 +125,7 @@ class AttributeTableViewer {
 				});
 
 				// Auto-click the button if it's the toggled one
-				if (title === toggledTitle) {
+				if (layer === activeLayer || (!activeLayer && title === toggledTitle)) {
 					appButton.trigger("click");
 				}
 			}

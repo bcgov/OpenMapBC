@@ -12,17 +12,44 @@
 	// Set grouping on a source to place all of its layers in that group.
 	// Without grouping, the layer adder groups schema-qualified names by schema (WHSE_WILDLIFE_MANAGEMENT -> WILDLIFE MANAGEMENT).
 	// Other names use their namespace, source name, or "Other Layers". Search also matches group names.
+	// Configured source indexes expire 48 hours after retrieval; cache reads do not extend their lifetime.
 	// WMS layers advertising multiple styles offer a style picker with legend previews before adding.
 	// Added WMS imagery uses anonymous CORS (use-credentials when withCredentials is true)
 	// so Export Image can encode it. The WMS server must allow that CORS mode.
 	// Click a layer name to toggle its inline style and metadata accordion; the row's Add button adds it.
-	// WMS layers show a Style picker in the Modify Layer Properties dialog when the matching additional source advertises multiple styles.
+	// Layer Styling applies transparency and advertised WMS style changes immediately.
+	// The layer actions menu includes Zoom to Layer, Layer Filter, and the existing refresh, metadata, and download actions.
+	// Zoom uses the layer extent, advertised WMS geographic extent, or currently loaded features.
+	// Layer Styling requires MultiFloatingWindow. View Attributes opens AttributeTableViewer for attributeViewer: true layers and enables hidden layers.
+	// Active overlays use compact cards with a subtle enabled tint, wrapping titles, and inline tools; sorting and grouping are unchanged.
+	// Legend toggles appear when a legend image loads or vector features have visible styles.
+	// Fixed vector styles can be previewed before features load, without requesting feature data.
+	// Use createMapStyle({ legendTitle: "Legend label", icon: { src: "icon.png", ... } }) for named icons.
+	// createMapStyle also accepts image, fill and stroke; legendIgnore: true excludes a style from legends.
+	// A vector layer's legendStyle can supply a fixed representative style, including for clusters.
+	// Vector legends use loaded features and generic geometry labels; legendImageUrl and wmsLegend take precedence.
+	// GeoServer legends request 12-point Arial at 91 DPI to better match the layer list; static legend images are unchanged.
 	// Backgrounds render as thumbnail cards. Thumbnail lookup order:
 	//   1. "thumbnailUrl" property on the base layer in app-config.js
 	//   2. application/img/basemaps/<layer title>.png (e.g. "ESRI Imagery" -> "ESRI Imagery.png")
 	//   3. An automatic tile/WMS preview (XYZ, TileWMS and ImageWMS base layers)
 	//   4. application/img/basemaps/default.svg
 	// Add uses the chosen style for the expanded layer, or the service default without opening the accordion.
+	// The Add layers section defaults to Browse Layers; Load service via URL accepts endpoints even without additionalSources.
+	// Select the service type (auto-selected when SERVICE is in the URL), load its layers, then use Add.
+	// URL services are session-only and require browser-accessible HTTP(S) endpoints with CORS enabled.
+	// SERVICE in a pasted URL takes precedence over the service selector when connecting.
+	// Result rows show layer titles and sources; full abstracts remain in expandable Metadata and searchable.
+	// WFS 1.0/1.1/2.0 layers load features for the current map extent using advertised GeoJSON or native GML.
+	// WFS default coordinate systems must be registered with OpenLayers; access tokens in URL query parameters are retained.
+	// The shared projection registry includes EPSG:3978 (Canada Atlas Lambert) for NRCan wildfire services.
+	// ArcGIS MapServer/FeatureServer layer URLs (including /query?f=geojson) are detected automatically.
+	// ArcGIS query filters (where, outFields, objectIds, time, gdbVersion, historicMoment) are retained; features load by map extent.
+	// Connection failures report HTTP status when exposed by CORS, including remote 5xx service outages.
+	// ArcGIS Online sharing/rest/search URLs can also be added without editing additionalSources.
+	// The portal's organization is discovered automatically; public map, feature, and image services are searchable.
+	// URL-added catalogues are session-only. Optional q/filter/sortField/sortOrder parameters are retained.
+	// URL-connected service layers are listed on the Load service via URL tab and do not alter Browse Layers sources or search.
 	additionalSources: [				// Additional GetCapabilities resources [optional]
 		{
 			name: "MoTT Public",								// Source name [optional]

@@ -1568,6 +1568,10 @@ class SelectTool {
 				});
 				app.plugins.SelectTool.drawPoint.getSource().addFeature(feature);
 
+				// Zoom using the same location fix as the selection.
+				var geoLoc = [position.coords.longitude, position.coords.latitude];
+				zoomToGeoLocation(app.config.map.zoom.max, geoLoc);
+
 				// Register the search radius
 				app.plugins.SelectTool.registerSearchRadius();
 

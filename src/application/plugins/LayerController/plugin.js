@@ -21,7 +21,9 @@ class LayerController {
 		this.tabContent // jQuery element
 		this.searchTimer;
 		this.getCapabilitiesCache = [];
+		this.getCapabilitiesCacheTimestamps = {};
 		this.addableLayerStore = [];
+		this.urlAddableLayerStore = [];
 		this.selectedAddableLayerIndex = null;
 		this.maxCacheAttempts = 2;
 		this.searchForLayersIsWorking = false;
@@ -43,14 +45,314 @@ class LayerController {
 		return `${ye}-${mo}-${da}`;
 	}
 
+	// Identify a configured source in the capabilities cache.
 	getAdditionalSourceCacheKey(source) {
 		return source.cacheKey || source.url;
 	}
 
+	// Infer a supported service type from an absolute URL, or return null.
+	getUrlServiceType(value) {
+		var serviceType = null;
+		var url = new URL(value.trim());
+		if (/\/sharing\/rest\/search\/?$/i.test(url.pathname)) return "ArcGISOnline";
+		if (/\/(?:MapServer|FeatureServer)\/\d+(?:\/query)?\/?$/i.test(url.pathname)) return "ArcGIS";
+		url.searchParams.forEach(function(value, key) {
+			if (key.toLowerCase() === "service" && /^(wms|wfs)$/i.test(value)) serviceType = value.toUpperCase();
+		});
+		return serviceType;
+	}
+
+	// Strip operation-specific parameters but retain vendor parameters and access tokens.
+	getServiceUrl(value) {
+		var url = new URL(value.trim());
+		if (!/^https?:$/.test(url.protocol) || url.username || url.password) {
+			throw new Error("Enter an HTTP or HTTPS service URL without embedded login credentials.");
+		}
+		var serviceType = this.getUrlServiceType(value);
+		var isArcGIS = serviceType === "ArcGIS";
+		if (isArcGIS) url.pathname = url.pathname.replace(/\/query\/?$/i, "").replace(/\/+$/, "");
+		if (serviceType === "ArcGISOnline") url.pathname = url.pathname.replace(/\/+$/, "");
+		Array.from(url.searchParams.keys()).forEach(function(key) {
+			if (/^(service|request|version|layers|styles|typenames?|outputformat|srsname|crs|srs|bbox|width|height|format|count|maxfeatures|startindex)$/i.test(key)
+				|| (isArcGIS && /^(f|where|outfields|objectids|time|gdbversion|historicmoment|returngeometry|outsr|insr|geometry|geometrytype|spatialrel|resultoffset|resultrecordcount|returncountonly|returnidsonly)$/i.test(key))
+				|| (serviceType === "ArcGISOnline" && /^(q|f|start|num|filter|sortfield|sortorder|displaysublayers|displayhighlights|displayserviceproperties)$/i.test(key))) {
+				url.searchParams.delete(key);
+			}
+		});
+		url.hash = "";
+		return url.href;
+	}
+
+	// Discover an ArcGIS Online organization and load its matching catalogue layers.
+	connectUrlSearchSource(serviceUrl, originalUrl) {
+		var controller = this;
+		var portalUrl = new URL(serviceUrl);
+		portalUrl.pathname = portalUrl.pathname.replace(/\/search$/i, "/portals/self");
+		$.ajax({
+			url: portalUrl.href, type: "GET", dataType: "json", data: { f: "json" }, timeout: 20000
+		}).done(function(portal) {
+			try {
+				if (portal.error) throw new Error(portal.error.message || "Unable to read the ArcGIS portal.");
+				if (!portal.id) throw new Error("The portal did not identify an organization to search.");
+				var source = {
+					name: "ArcGIS Online: " + (portal.name || new URL(serviceUrl).host),
+					url: serviceUrl,
+					type: "arcgis-online-search",
+					// Limit discovery to this organization and service types the adder can consume.
+					queryPrefix: "orgid:" + portal.id + ' AND (type:"Map Service" OR type:"Feature Service" OR type:"Image Service")',
+					params: { displaySublayers: true, displayServiceProperties: true },
+					urlAdded: true
+				};
+				var queryKeys = { filter: "filter", sortfield: "sortField", sortorder: "sortOrder" };
+				new URL(originalUrl.trim()).searchParams.forEach(function(value, key) {
+					if (key.toLowerCase() === "q" && value.trim()) source.queryPrefix += " AND (" + value + ")";
+					if (queryKeys[key.toLowerCase()]) source.params[queryKeys[key.toLowerCase()]] = value;
+				});
+				// Search URL-added catalogues independently of the configured Browse Layers sources.
+				controller.fetchArcGISOnlineSearchResults(source, null, function(layers, error) {
+					$("#lc-connect-service-btn").prop("disabled", false);
+					$("#lc-service-status").toggleClass("text-danger", !!error).text(error
+						? "Unable to search the catalogue. " + error
+						: layers.length + " catalogue layers available. Use Add beside a layer.");
+					if (!error) {
+						controller.clearAddableLayerSelection();
+						controller.urlAddableLayerStore = layers;
+						controller.renderAddableLayers(true, "url");
+					}
+				});
+			} catch (error) {
+				logger("ERROR", controller.name + ": Unable to connect catalogue - " + error.message);
+				$("#lc-service-status").addClass("text-danger").text(error.message);
+				$("#lc-connect-service-btn").prop("disabled", false);
+			}
+		}).fail(function(jqXHR, textStatus) {
+			var message = controller.getServiceRequestError(jqXHR, textStatus);
+			logger("ERROR", controller.name + ": Catalogue connection failed - " + message);
+			$("#lc-service-status").addClass("text-danger").text("Unable to connect to the catalogue. " + message);
+			$("#lc-connect-service-btn").prop("disabled", false);
+		});
+	}
+
+	// Turn ArcGIS feature-layer metadata and supplied filters into an adder descriptor.
+	readArcGISUrlLayer(response, serviceUrl, originalUrl) {
+		if (response.error) throw new Error(response.error.message || "The ArcGIS service returned an error.");
+		if (response.type !== "Feature Layer" || !response.geometryType) {
+			throw new Error("Enter an ArcGIS MapServer or FeatureServer layer URL, optionally ending in /query.");
+		}
+		var url = new URL(serviceUrl);
+		var query = {};
+		// Retain the supplied query's feature filters, but negotiate geometry and projection for the map.
+		var queryKeys = { where: "where", outfields: "outFields", objectids: "objectIds", time: "time", gdbversion: "gdbVersion", historicmoment: "historicMoment" };
+		new URL(originalUrl.trim()).searchParams.forEach(function(value, key) {
+			if (queryKeys[key.toLowerCase()]) query[queryKeys[key.toLowerCase()]] = value;
+		});
+		return [{
+			Name: String(response.id),
+			Title: response.name || "ArcGIS layer " + response.id,
+			Abstract: this.stripHtml(response.description),
+			sourceUrl: serviceUrl,
+			sourceName: "ArcGIS: " + url.host + url.pathname,
+			layerAdderType: "vectorArcGISFeature",
+			layerId: String(response.id),
+			geometryType: response.geometryType,
+			arcgisQuery: query,
+			withCredentials: false
+		}];
+	}
+
+	// Explain HTTP, timeout, and browser-access failures to the service URL user.
+	getServiceRequestError(jqXHR, textStatus) {
+		if (!jqXHR.status) {
+			return (textStatus === "timeout" ? "The service request timed out." : "The browser could not access the service.")
+				+ " Check the URL, HTTPS, and the server's availability and CORS/access settings.";
+		}
+		var status = "HTTP " + jqXHR.status + (jqXHR.statusText ? " " + jqXHR.statusText : "");
+		if (jqXHR.status >= 500) return status + ". The remote service is unavailable. Try again later or use an available service endpoint.";
+		if (jqXHR.responseJSON && jqXHR.responseJSON.error) return status + ". " + jqXHR.responseJSON.error.message;
+		return status + ". Check the URL, service type, HTTPS, and the server's CORS/access settings.";
+	}
+
+	// Parse WMS or WFS capabilities into selectable layer descriptors.
+	readUrlServiceLayers(xml, serviceUrl, serviceType) {
+		var root = xml.documentElement;
+		var descriptors = [];
+		var parsedUrl = new URL(serviceUrl);
+		var sourceName = serviceType + ": " + parsedUrl.host + parsedUrl.pathname;
+		if (serviceType === "WMS") {
+			if (!root || !/^(WMS_Capabilities|WMT_MS_Capabilities)$/.test(root.localName)) {
+				throw new Error("The URL did not return WMS capabilities.");
+			}
+			var capabilities = new ol.format.WMSCapabilities().read(xml);
+			var visit = function(layer) {
+				if (layer.Name) descriptors.push(Object.assign({}, layer, {
+					serviceVersion: capabilities.version,
+					sourceUrl: serviceUrl,
+					sourceName: sourceName,
+					withCredentials: false
+				}));
+				(layer.Layer || []).forEach(visit);
+			};
+			if (capabilities.Capability && capabilities.Capability.Layer) visit(capabilities.Capability.Layer);
+		} else {
+			if (!root || root.localName !== "WFS_Capabilities") {
+				throw new Error("The URL did not return WFS capabilities.");
+			}
+			var version = root.getAttribute("version");
+			if (!["1.0.0", "1.1.0", "2.0.0"].includes(version)) {
+				throw new Error("Unsupported WFS version: " + version);
+			}
+			var text = function(node, name) {
+				var child = Array.from(node.children).find(function(item) { return item.localName === name; });
+				return child ? child.textContent.trim() : "";
+			};
+			// Prefer advertised GeoJSON, otherwise use the version's native GML response.
+			var operation = Array.from(root.getElementsByTagNameNS("*", "Operation")).find(function(node) {
+				return node.getAttribute("name") === "GetFeature";
+			});
+			var outputParameter = operation && Array.from(operation.getElementsByTagNameNS("*", "Parameter")).find(function(node) {
+				return (node.getAttribute("name") || "").toLowerCase() === "outputformat";
+			});
+			var formats = outputParameter ? Array.from(outputParameter.getElementsByTagNameNS("*", "Value")).map(function(node) {
+				return node.textContent.trim();
+			}) : [];
+			Array.from(root.getElementsByTagNameNS("*", "FeatureType")).forEach(function(featureType) {
+				var name = text(featureType, "Name");
+				var crs = text(featureType, "DefaultCRS") || text(featureType, "DefaultSRS") || text(featureType, "SRS");
+				if (!name || !ol.proj.get(crs)) {
+					throw new Error("A WFS layer has a missing name or unsupported default coordinate system: " + (crs || "unspecified"));
+				}
+				var layerFormats = Array.from(featureType.getElementsByTagNameNS("*", "Format")).map(function(node) {
+					return node.textContent.trim();
+				}).concat(formats);
+				descriptors.push({
+					Name: name,
+					Title: text(featureType, "Title") || name,
+					Abstract: text(featureType, "Abstract"),
+					sourceUrl: serviceUrl,
+					sourceName: sourceName,
+					layerAdderType: "vectorWFS",
+					serviceVersion: version,
+					wfsSrsName: crs,
+					wfsOutputFormat: layerFormats.find(function(format) { return /^(application\/json|json)$/i.test(format); })
+						|| layerFormats.find(function(format) { return /json/i.test(format); }),
+					withCredentials: false
+				});
+			});
+		}
+		if (!descriptors.length) throw new Error("The service did not advertise any layers.");
+		return descriptors;
+	}
+
+	// Validate the service form, discover its layers, and update the URL results.
+	connectUrlService() {
+		var controller = this;
+		var status = $("#lc-service-status").removeClass("text-danger");
+		var serviceUrl;
+		var serviceType;
+		try {
+			var value = $("#lc-service-url").val();
+			serviceUrl = this.getServiceUrl(value);
+			// Read SERVICE before normalization, including pasted/autofilled URLs that emitted no input event.
+			serviceType = this.getUrlServiceType(value) || $("#lc-service-type").val();
+			$("#lc-service-type").val(serviceType);
+		} catch (error) {
+			status.addClass("text-danger").text("Invalid service URL. " + error.message);
+			return;
+		}
+		$("#lc-connect-service-btn").prop("disabled", true);
+		status.text("Loading service layers...");
+		// Do not leave results from a previous service under a new connection error.
+		this.clearAddableLayerSelection();
+		this.urlAddableLayerStore = [];
+		$("#lc-url-matching-layers, #lc-url-layer-results-status").empty();
+		if (serviceType === "ArcGISOnline") {
+			this.connectUrlSearchSource(serviceUrl, value);
+			return;
+		}
+		$.ajax({
+			url: serviceUrl,
+			type: "GET",
+			dataType: serviceType === "ArcGIS" ? "json" : "xml",
+			timeout: 20000,
+			data: serviceType === "ArcGIS" ? { f: "json" } : { SERVICE: serviceType, REQUEST: "GetCapabilities" }
+		}).done(function(response) {
+			try {
+				var layers = serviceType === "ArcGIS" ? controller.readArcGISUrlLayer(response, serviceUrl, value)
+					: controller.readUrlServiceLayers(response, serviceUrl, serviceType);
+				controller.clearAddableLayerSelection();
+				controller.urlAddableLayerStore = layers;
+				controller.renderAddableLayers(true, "url");
+				status.text(layers.length + " service layers available. Use Add beside a layer to display it.");
+			} catch (error) {
+				logger("ERROR", controller.name + ": Unable to read service layers - " + error.message);
+				status.addClass("text-danger").text(error.message);
+			}
+		}).fail(function(jqXHR, textStatus) {
+			var message = controller.getServiceRequestError(jqXHR, textStatus);
+			logger("ERROR", controller.name + ": Service connection failed - " + message);
+			status.addClass("text-danger").text("Unable to connect to the service. " + message);
+		}).always(function() {
+			$("#lc-connect-service-btn").prop("disabled", false);
+		});
+	}
+
+	// Build a WFS vector overlay that loads features for each requested extent.
+	createWFSOverlayLayer(selectedLayer) {
+		var version = selectedLayer.serviceVersion;
+		var format = selectedLayer.wfsOutputFormat ? new ol.format.GeoJSON() : new ol.format.WFS({ version: version });
+		var source = new ol.source.Vector({
+			format: format,
+			strategy: ol.loadingstrategy.bbox,
+			loader: function(extent, resolution, projection, success, failure) {
+				var vectorSource = this;
+				var fail = function(message) {
+					vectorSource.removeLoadedExtent(extent);
+					logger("ERROR", "LayerController: WFS feature request failed - " + message);
+					failure();
+				};
+				var srsName = selectedLayer.wfsSrsName;
+				var bbox = ol.proj.transformExtent(extent, projection, srsName);
+				// WFS 1.0 uses x/y; newer versions follow the advertised CRS axis order.
+				if (version !== "1.0.0" && ol.proj.get(srsName).getAxisOrientation().substring(0, 2) === "ne") {
+					bbox = [bbox[1], bbox[0], bbox[3], bbox[2]];
+				}
+				var params = {
+					service: "WFS", request: "GetFeature", version: version,
+					srsName: srsName, bbox: bbox.join(",") + "," + srsName
+				};
+				params[version === "2.0.0" ? "typeNames" : "typeName"] = selectedLayer.Name;
+				if (selectedLayer.wfsOutputFormat) params.outputFormat = selectedLayer.wfsOutputFormat;
+				$.ajax({
+					url: selectedLayer.sourceUrl, type: "GET", data: params,
+					dataType: selectedLayer.wfsOutputFormat ? "json" : "xml", timeout: 20000
+				}).done(function(response) {
+					try {
+						if (response.documentElement && /Exception/.test(response.documentElement.localName)) {
+							throw new Error("The service returned an exception.");
+						}
+						var features = format.readFeatures(response, { dataProjection: srsName, featureProjection: projection });
+						vectorSource.addFeatures(features);
+						success(features);
+					} catch (error) {
+						fail(error.message);
+					}
+				}).fail(function(jqXHR, textStatus) { fail(textStatus); });
+			}
+		});
+		source.layerName = selectedLayer.Name;
+		var layer = new ol.layer.Vector({
+			title: selectedLayer.Title, type: "overlay", visible: true, source: source,
+			layerAdderDescriptor: this.getPersistableLayerDescriptor(selectedLayer)
+		});
+		return layer;
+	}
+
+	// Extract plain text from catalogue descriptions that may contain HTML.
 	stripHtml(value) {
 		return $("<div></div>").html(value || "").text().trim();
 	}
 
+	// Resolve a catalogue item's supported ArcGIS endpoint and sublayer identifiers.
 	getArcGISServiceInfo(item) {
 		var rawUrl = (item && item.url) ? item.url.trim() : "";
 		if (!rawUrl) return null;
@@ -119,6 +421,7 @@ class LayerController {
 		return null;
 	}
 
+	// Convert an ArcGIS catalogue item into the common adder descriptor.
 	normalizeArcGISHubResult(source, item) {
 		var serviceInfo = this.getArcGISServiceInfo(item);
 		if (!serviceInfo) return null;
@@ -144,6 +447,7 @@ class LayerController {
 		};
 	}
 
+	// Combine configured catalogue constraints with the user's search term.
 	buildArcGISOnlineSearchParams(source, searchTerm) {
 		var params = $.extend({}, source.params || {});
 		var queryParts = [];
@@ -151,7 +455,7 @@ class LayerController {
 		if (source.queryPrefix) queryParts.push(source.queryPrefix);
 		if (searchTerm) queryParts.push(searchTerm);
 
-		params.q = queryParts.join(" ");
+		params.q = source.urlAdded ? queryParts.map(function(part) { return "(" + part + ")"; }).join(" AND ") : queryParts.join(" ");
 		if (typeof params.start === "undefined") params.start = 1;
 		if (typeof params.num === "undefined") params.num = 100;
 		if (typeof params.f === "undefined") params.f = "json";
@@ -159,6 +463,7 @@ class LayerController {
 		return params;
 	}
 
+	// Fetch all catalogue result pages and report normalized layers or an error.
 	fetchArcGISOnlineSearchResults(source, searchTerm, callback) {
 		var allMatchedLayers = [];
 		var requestPage = function(start) {
@@ -173,6 +478,12 @@ class LayerController {
 				timeout: 20000
 			})
 			.done(function(response) {
+				if (!response || response.error || !Array.isArray(response.results)) {
+					var message = response && response.error ? response.error.message : "The catalogue did not return search results.";
+					logger("ERROR", app.plugins.LayerController.name + ": Catalogue search failed - " + message);
+					callback([], source.name + ": " + message);
+					return;
+				}
 				var matchedLayers = [];
 				if (response && response.results && response.results.length > 0) {
 					matchedLayers = response.results.map(function(item) {
@@ -184,7 +495,7 @@ class LayerController {
 
 				$.merge(allMatchedLayers, matchedLayers);
 
-				if (response && response.nextStart && response.nextStart > 0 && response.nextStart !== -1) {
+				if (response.nextStart > start) {
 					requestPage(response.nextStart);
 					return;
 				}
@@ -192,14 +503,16 @@ class LayerController {
 				callback(allMatchedLayers);
 			})
 			.fail(function(jqXHR, textStatus) {
-				logger("ERROR", app.plugins.LayerController.name + ": Error getting ArcGIS Online search results from " + source.name + " " + textStatus);
-				callback(allMatchedLayers);
+				var message = app.plugins.LayerController.getServiceRequestError(jqXHR, textStatus);
+				logger("ERROR", app.plugins.LayerController.name + ": Error searching " + source.name + " - " + message);
+				callback([], source.name + ": " + message);
 			});
 		};
 
 		requestPage(1);
 	}
 
+	// Create an ArcGIS image overlay, restricted to advertised sublayers when present.
 	createArcGISRestOverlayLayer(selectedLayer) {
 		var params = {};
 		if (selectedLayer.layerIds && selectedLayer.layerIds.length > 0) {
@@ -211,6 +524,8 @@ class LayerController {
 			type: "overlay",
 			visible: true,
 			withCredentials: selectedLayer.withCredentials,
+			// Retain the catalogue identity, including individual MapServer sublayers.
+			layerAdderDescriptor: this.getPersistableLayerDescriptor(selectedLayer),
 			source: new ol.source.ImageArcGISRest({
 				url: selectedLayer.sourceUrl,
 				params: params,
@@ -222,8 +537,10 @@ class LayerController {
 		return layer;
 	}
 
+	// Create an ArcGIS feature overlay with extent-based loading and query filters.
 	createArcGISFeatureOverlayLayer(selectedLayer) {
-		var sourceUrl = selectedLayer.sourceUrl.replace(/\/+$/, "");
+		var queryUrl = new URL(selectedLayer.sourceUrl, window.location.href);
+		queryUrl.pathname = queryUrl.pathname.replace(/\/+$/, "") + "/query";
 		var vectorSource = new ol.source.Vector({
 			format: new ol.format.GeoJSON(),
 			strategy: ol.loadingstrategy.bbox,
@@ -232,41 +549,49 @@ class LayerController {
 				var sr = parseInt(String(projectionCode).split(":")[1], 10) || 3857;
 				var vectorSourceRef = this;
 
-				vectorSourceRef.dispatchEvent("featuresloadstart");
+				var fail = function(message) {
+					vectorSourceRef.removeLoadedExtent(extent);
+					logger("ERROR", "LayerController: ArcGIS feature request failed - " + message);
+					if (typeof failure === "function") failure();
+				};
 
 				$.ajax({
 					type: "GET",
-					url: sourceUrl + "/query",
+					url: queryUrl.href,
 					dataType: "json",
 					timeout: 20000,
 					xhrFields: {
 						withCredentials: selectedLayer.withCredentials
 					},
-					data: {
-						f: "geojson",
+					data: $.extend({
 						where: "1=1",
-						outFields: "*",
+						outFields: "*"
+					}, selectedLayer.arcgisQuery || {}, {
+						f: "geojson",
 						returnGeometry: true,
 						outSR: sr,
 						inSR: sr,
 						geometry: extent.join(","),
 						geometryType: "esriGeometryEnvelope",
 						spatialRel: "esriSpatialRelIntersects"
-					}
+					})
 				})
 				.done(function(response) {
-					var features = vectorSourceRef.getFormat().readFeatures(response, {
-						dataProjection: projectionCode,
-						featureProjection: projectionCode
-					});
-					vectorSourceRef.clear(true);
-					vectorSourceRef.addFeatures(features);
-					vectorSourceRef.dispatchEvent("featuresloadend");
-					if (typeof success === "function") success(features);
+					try {
+						if (response.error) throw new Error(response.error.message || "The service returned an error.");
+						if (response.type !== "FeatureCollection") throw new Error("The service did not return GeoJSON features.");
+						var features = vectorSourceRef.getFormat().readFeatures(response, {
+							dataProjection: projectionCode,
+							featureProjection: projectionCode
+						});
+						vectorSourceRef.addFeatures(features);
+						if (typeof success === "function") success(features);
+					} catch (error) {
+						fail(error.message);
+					}
 				})
-				.fail(function() {
-					vectorSourceRef.dispatchEvent("featuresloaderror");
-					if (typeof failure === "function") failure();
+				.fail(function(jqXHR, textStatus) {
+					fail(app.plugins.LayerController.getServiceRequestError(jqXHR, textStatus));
 				});
 			}
 		});
@@ -276,14 +601,19 @@ class LayerController {
 			type: "overlay",
 			visible: true,
 			withCredentials: selectedLayer.withCredentials,
-			source: vectorSource
+			source: vectorSource,
+			layerAdderDescriptor: this.getPersistableLayerDescriptor(selectedLayer)
 		});
 
 		if (selectedLayer.MetadataURL) layer.set("metadataUrls", selectedLayer.MetadataURL);
 		return layer;
 	}
 
+	// Dispatch a descriptor to its service-specific overlay factory, defaulting to WMS.
 	createAdditionalSourceLayer(selectedLayer) {
+		if (selectedLayer.layerAdderType === "vectorWFS") {
+			return this.createWFSOverlayLayer(selectedLayer);
+		}
 		if (selectedLayer.layerAdderType === "imageArcGISRest") {
 			return this.createArcGISRestOverlayLayer(selectedLayer);
 		}
@@ -303,19 +633,23 @@ class LayerController {
 				crossOrigin: selectedLayer.withCredentials ? "use-credentials" : "anonymous",
 				params: {
 					LAYERS: selectedLayer.Name,
-					STYLES: selectedLayer.selectedStyle || ""
+					STYLES: selectedLayer.selectedStyle || "",
+					VERSION: selectedLayer.serviceVersion || "1.3.0"
 				},
 				transition: 0
 			})
 		});
 		if (Array.isArray(selectedLayer.Style)) layer.set("availableStyles", selectedLayer.Style);
+		if (selectedLayer.EX_GeographicBoundingBox) layer.set("geographicExtent", selectedLayer.EX_GeographicBoundingBox);
 		return layer;
 	}
 
+	// Scope saved default layers to the current application.
 	getDefaultLayersStorageKey() {
 		return "lc-default-added-layers-" + app.config.name;
 	}
 
+	// Identify a layer by service type, endpoint, and name independently of its style.
 	getLayerDescriptorIdentity(layerDescriptor) {
 		if (!layerDescriptor) return "";
 		var sourceUrl = (layerDescriptor.sourceUrl || "").toLowerCase();
@@ -324,6 +658,7 @@ class LayerController {
 		return adderType + "|" + sourceUrl + "|" + layerName;
 	}
 
+	// Copy the descriptor fields required to reconstruct a saved layer.
 	getPersistableLayerDescriptor(selectedLayer) {
 		if (!selectedLayer) return null;
 
@@ -343,12 +678,17 @@ class LayerController {
 			KeywordList: selectedLayer.KeywordList,
 			Abstract: selectedLayer.Abstract
 		};
+		descriptor.serviceVersion = selectedLayer.serviceVersion;
+		descriptor.wfsSrsName = selectedLayer.wfsSrsName;
+		descriptor.wfsOutputFormat = selectedLayer.wfsOutputFormat;
+		descriptor.arcgisQuery = selectedLayer.arcgisQuery;
 		if (typeof selectedLayer.selectedStyle === "string") descriptor.selectedStyle = selectedLayer.selectedStyle;
 
 		if (!descriptor.Title || !descriptor.sourceUrl) return null;
 		return descriptor;
 	}
 
+	// Read saved defaults when local storage is available.
 	getDefaultLayerDescriptors() {
 		if (!lsIsAvailable()) return [];
 		var descriptors = lsRetrieveObject(this.getDefaultLayersStorageKey());
@@ -356,11 +696,13 @@ class LayerController {
 		return descriptors;
 	}
 
+	// Write the application's saved default layer descriptors.
 	storeDefaultLayerDescriptors(descriptors) {
 		if (!lsIsAvailable()) return;
 		lsStoreItem(this.getDefaultLayersStorageKey(), descriptors);
 	}
 
+	// Check whether the selected layer is already among the saved defaults.
 	isDefaultLayerDescriptor(selectedLayer) {
 		var identity = this.getLayerDescriptorIdentity(selectedLayer);
 		if (!identity) return false;
@@ -374,6 +716,7 @@ class LayerController {
 		return found;
 	}
 
+	// Save one reconstructible default without adding duplicate identities.
 	saveDefaultLayerDescriptor(selectedLayer) {
 		var descriptor = this.getPersistableLayerDescriptor(selectedLayer);
 		if (!descriptor) return;
@@ -395,6 +738,7 @@ class LayerController {
 		}
 	}
 
+	// Compare a descriptor with current map overlays, including legacy source metadata.
 	layerAlreadyAddedFromDescriptor(descriptor) {
 		var identity = this.getLayerDescriptorIdentity(descriptor);
 		if (!identity) return false;
@@ -403,7 +747,7 @@ class LayerController {
 		$.each(app.map.getLayers().getArray(), function(index, layer) {
 			if (!layer || layer.get("type") !== "overlay") return;
 			var source = layer.getSource();
-			var existingDescriptor = {
+			var existingDescriptor = layer.get("layerAdderDescriptor") || {
 				layerAdderType: (source instanceof ol.source.ImageArcGISRest) ? "imageArcGISRest" : ((source instanceof ol.source.Vector) ? "vectorArcGISFeature" : "wms"),
 				sourceUrl: (source && source.getUrl) ? source.getUrl() : "",
 				Name: (source && source.getParams) ? source.getParams().LAYERS : (source && source.layerName ? source.layerName : layer.get("title")),
@@ -417,12 +761,14 @@ class LayerController {
 		return exists;
 	}
 
+	// Remove all saved default layer descriptors for this application.
 	clearDefaultLayerDescriptors() {
 		if (!lsIsAvailable()) return;
 		lsStoreItem(this.getDefaultLayersStorageKey(), []);
 		logger("INFO", this.name + ": Cleared saved default layers");
 	}
 
+	// Recreate saved defaults that are not already present on the map.
 	applyDefaultLayerDescriptors() {
 		var descriptors = this.getDefaultLayerDescriptors();
 		if (!descriptors.length) return;
@@ -448,26 +794,48 @@ class LayerController {
 	 * Function: cacheGetCapabilities
 	 * @param () none
 	 * @returns () nothing
-	 * Function that caches the 
+	 * Function that caches source indexes for 48 hours after retrieval.
 	 */
 	cacheGetCapabilities() {
 		// Show spinner
 		var spinner = new Spinner(app.spinnerOptionsMedium).spin($("#lc-addable-layers-ig")[0]);
 
+		if (!this.pcfg.additionalSources.length) {
+			this.searchForLayers(null);
+			spinner.stop();
+			return;
+		}
 		// Setup misc variables
 		var additionalSourceCompleteCounter = 0;
+		var storageAvailable = lsIsAvailable();
+		var controller = this;
+		var cacheLifetime = 1000 * 60 * 60 * 48;
+		var validIndex = function(source, data) {
+			return !!(data && (source.type === "arcgis-online-search"
+				? data.sourceType === source.type && Array.isArray(data.results)
+				: data.Capability && data.Capability.Layer));
+		};
+		var freshTimestamp = function(timestamp) {
+			var age = Date.now() - timestamp;
+			return Number.isFinite(timestamp) && age >= 0 && age < cacheLifetime;
+		};
 
 		// Define aggregator function
-		var aggregator = function (source, gcJson) {
+		var aggregator = function (source, gcJson, timestamp, persist) {
 			var cacheKey = app.plugins.LayerController.getAdditionalSourceCacheKey(source);
 			// Increment the counter
 			additionalSourceCompleteCounter++;
 
 			// Add capabilites result to runtime array
-			if (gcJson) app.plugins.LayerController.getCapabilitiesCache[cacheKey] = gcJson;
+			if (gcJson) {
+				controller.getCapabilitiesCache[cacheKey] = gcJson;
+				controller.getCapabilitiesCacheTimestamps[cacheKey] = timestamp;
+			}
 
-			// Add timestamped result to local storage (if available)
-			if (gcJson && lsIsAvailable) lsStoreItem("lc-gc-cache-" + md5(cacheKey), { timestamp: Date.now(), data: gcJson });
+			// Cache hits retain their original age; only newly fetched indexes are persisted.
+			if (gcJson && persist && storageAvailable && !lsStoreItem("lc-gc-cache-" + md5(cacheKey), { timestamp: timestamp, data: gcJson })) {
+				logger("WARN", controller.name + ": Unable to persist source index for " + (source.name || source.url));
+			}
 
 			// Show all of the layers and kill spinner if done
 			if (additionalSourceCompleteCounter >= app.plugins.LayerController.pcfg.additionalSources.length) {
@@ -480,84 +848,86 @@ class LayerController {
 		$.each(app.plugins.LayerController.pcfg.additionalSources, function (index, source) {
 			var cacheKey = app.plugins.LayerController.getAdditionalSourceCacheKey(source);
 
-			// Used recent cached local storage version (if available) to populate runtime array (i.e. less than 48 hours old
-			if (lsIsAvailable) {
-				var cachedCapability = lsRetrieveObject("lc-gc-cache-" + md5(cacheKey));
-				if (cachedCapability) {
-					var cacheAge = Date.now() - cachedCapability.timestamp;
-					if (cacheAge < 1000 * 60 * 60 * 48) {
-						logger("INFO", app.plugins.LayerController.name + ": Using cached source index for " + source.name + " (" + convertDuration(cacheAge) + " old)");
-						aggregator(source, cachedCapability.data);
-					}
-				}
+			if (validIndex(source, controller.getCapabilitiesCache[cacheKey]) && freshTimestamp(controller.getCapabilitiesCacheTimestamps[cacheKey])) {
+				aggregator(source, controller.getCapabilitiesCache[cacheKey], controller.getCapabilitiesCacheTimestamps[cacheKey], false);
+				return;
 			}
 
-			// Only perform the GetCapabilities request if it does not already exist
-			if (typeof app.plugins.LayerController.getCapabilitiesCache[cacheKey] === "undefined") {
-				if (source.type === "arcgis-online-search") {
-					$.ajax({
-						type: "GET",
-						dataType: "json",
-						url: source.url,
-						data: app.plugins.LayerController.buildArcGISOnlineSearchParams(source, null),
-						timeout: 20000
-					})
-					.done(function (response) {
-						var normalizedResults = [];
-						if (response && response.results && response.results.length > 0) {
-							normalizedResults = response.results.map(function(item) {
-								return app.plugins.LayerController.normalizeArcGISHubResult(source, item);
-							}).filter(function(item) {
-								return item !== null;
-							});
-						}
-						logger("INFO", app.plugins.LayerController.name + ": Retrieved live ArcGIS Online index for " + source.name);
-						aggregator(source, { sourceType: source.type, results: normalizedResults });
-					})
-					.fail(function (jqXHR, textStatus) {
-						logger("ERROR", app.plugins.LayerController.name + ": Error getting ArcGIS Online index from " + source.name + " " + textStatus);
-						aggregator(source, null);
-					});
+			// Use a valid persisted index without extending its expiry on each application load.
+			if (storageAvailable) {
+				var cachedCapability = lsRetrieveObject("lc-gc-cache-" + md5(cacheKey));
+				if (cachedCapability && validIndex(source, cachedCapability.data) && freshTimestamp(cachedCapability.timestamp)) {
+					var cacheAge = Date.now() - cachedCapability.timestamp;
+					logger("INFO", controller.name + ": Using cached source index for " + source.name + " (" + convertDuration(cacheAge) + " old)");
+					aggregator(source, cachedCapability.data, cachedCapability.timestamp, false);
 					return;
 				}
+			}
 
-				// Issue GetCapabilities request
+			// Expired runtime entries must not suppress a live refresh or survive a failed one.
+			delete controller.getCapabilitiesCache[cacheKey];
+			delete controller.getCapabilitiesCacheTimestamps[cacheKey];
+			if (source.type === "arcgis-online-search") {
 				$.ajax({
 					type: "GET",
-					data: {
-						SERVICE: "WMS",
-						VERSION: "1.3.0",
-						REQUEST: "GetCapabilities"
-					},
-					dataType: "xml",
+					dataType: "json",
 					url: source.url,
-					timeout: 20000,
-					xhrFields: {
-						withCredentials: (source.withCredentials) ? source.withCredentials : false
-					},
-					beforeSend: function(jqXHR, settings) {
-						// ??
-					}
+					data: controller.buildArcGISOnlineSearchParams(source, null),
+					timeout: 20000
 				})
-
-				// Handle success
-				.done(function (xml) {
-					var parser = new ol.format.WMSCapabilities();
-					var gcJson = parser.read(xml);
-					if (gcJson.Capability) {
-						logger("INFO", app.plugins.LayerController.name + ": Retrieved live GetCapabilities version of " + source.url);
-						aggregator(source, gcJson);
-					} else {
+				.done(function (response) {
+					if (!response || response.error || !Array.isArray(response.results)) {
+						logger("ERROR", controller.name + ": Invalid ArcGIS Online index from " + source.name);
 						aggregator(source, null);
+						return;
 					}
+					var normalizedResults = response.results.map(function(item) {
+						return controller.normalizeArcGISHubResult(source, item);
+					}).filter(function(item) {
+						return item !== null;
+					});
+					logger("INFO", controller.name + ": Retrieved live ArcGIS Online index for " + source.name);
+					aggregator(source, { sourceType: source.type, results: normalizedResults }, Date.now(), true);
 				})
-
-				// Handle failure
 				.fail(function (jqXHR, textStatus) {
-					logger("ERROR", app.plugins.LayerController.name + ": Error getting GetCapabilities from " + source.url + " " + textStatus);
+					logger("ERROR", controller.name + ": Error getting ArcGIS Online index from " + source.name + " " + textStatus);
 					aggregator(source, null);
 				});
+				return;
 			}
+
+			// Issue GetCapabilities request
+			$.ajax({
+				type: "GET",
+				data: {
+					SERVICE: "WMS",
+					VERSION: "1.3.0",
+					REQUEST: "GetCapabilities"
+				},
+				dataType: "xml",
+				url: source.url,
+				timeout: 20000,
+				xhrFields: {
+					withCredentials: (source.withCredentials) ? source.withCredentials : false
+				}
+			})
+			.done(function (xml) {
+				var gcJson;
+				try {
+					gcJson = new ol.format.WMSCapabilities().read(xml);
+					if (!validIndex(source, gcJson)) throw new Error("Missing WMS Capability.Layer");
+				} catch (error) {
+					logger("ERROR", controller.name + ": Invalid GetCapabilities from " + source.url + " - " + error.message);
+					aggregator(source, null);
+					return;
+				}
+				logger("INFO", controller.name + ": Retrieved live GetCapabilities version of " + source.url);
+				aggregator(source, gcJson, Date.now(), true);
+			})
+			.fail(function (jqXHR, textStatus) {
+				logger("ERROR", controller.name + ": Error getting GetCapabilities from " + source.url + " " + textStatus);
+				aggregator(source, null);
+			});
 		});
 	}
 
@@ -611,129 +981,33 @@ class LayerController {
 	 * Function that shows/hides overlay legend
 	 */
 	showOverlayLegend(layerId) {
-		if ($("#lc-legend-div-" + layerId).css("display") == "none") {
+		var legend = $("#lc-legend-div-" + layerId);
+		var toggle = $("#lc-overlay-control-" + layerId).find(".lc-overlay-legend-btn");
+		if (legend.css("display") == "none") {
 			app.plugins.LayerController.refreshOverlayLegend(layerId);
-			$("#lc-legend-div-" + layerId).show();
+			legend.show();
+			toggle.attr("aria-expanded", "true");
 		} else {
-			$("#lc-legend-div-" + layerId).hide();
+			legend.hide();
+			toggle.attr("aria-expanded", "false");
 		}
 	}
 
 	/**
-	 * Render the effective styles of a dropped vector layer as legend symbols.
+	 * Render effective vector styles or configured fixed styles as legend symbols.
 	 */
-	renderUploadedLegend(layer, legend) {
-		const resolution = app.map.getView().getResolution();
-		const entries = new Map();
-		const geometryTypes = (geometry) => {
-			if (geometry.getType() === "GeometryCollection") {
-				return geometry.getGeometries().flatMap(geometryTypes);
-			}
-			const type = geometry.getType().replace(/^Multi/, "");
-			return ["Point", "LineString", "Polygon"].includes(type) ? [type] : [];
-		};
-		const fillKey = (fill) => fill ? fill.getColor() : null;
-		const strokeKey = (stroke) => stroke ? [
-			stroke.getColor(), stroke.getWidth(), stroke.getLineDash(),
-			stroke.getLineCap(), stroke.getLineJoin()
-		] : null;
-		const styleKey = (style, type) => {
-			const image = type === "Point" ? style.getImage() : null;
-			return [
-				type === "Polygon" ? fillKey(style.getFill()) : null,
-				type !== "Point" ? strokeKey(style.getStroke()) : null,
-				image ? [
-					image.getSrc ? image.getSrc() : null,
-					image.getColor ? image.getColor() : null,
-					image.getRadius ? image.getRadius() : null,
-					image.getFill ? fillKey(image.getFill()) : null,
-					image.getStroke ? strokeKey(image.getStroke()) : null,
-					image.getScale(), image.getRotation(), image.getOpacity()
-				] : null
-			];
-		};
-
-		// Feature-level KML styles take precedence over the layer's default style.
-		layer.getSource().getFeatures().forEach((feature) => {
-			const geometry = feature.getGeometry();
-			if (!geometry) return;
-			const styleFunction = feature.getStyleFunction() || layer.getStyleFunction();
-			if (!styleFunction) return;
-			const result = styleFunction(feature, resolution);
-			const styles = result ? (Array.isArray(result) ? result : [result]) : [];
-			if (!styles.length) return;
-			geometryTypes(geometry).forEach((type) => {
-				// Group matching symbols even when features use different style objects.
-				const key = JSON.stringify([type, styles.map((style) => styleKey(style, type))]);
-				if (!entries.has(key)) entries.set(key, { type: type, styles: styles });
-			});
+	renderVectorLegend(layer, legend) {
+		return renderMapVectorLegend(layer, legend, function() {
+			$("#lc-overlay-control-" + ol.util.getUid(layer)).find(".lc-overlay-legend-btn")
+				.css("visibility", "hidden").attr("aria-expanded", "false");
 		});
+	}
 
-		legend.empty();
-		if (!entries.size) {
-			legend.text("No visible styles available");
-			return;
-		}
-		const counts = {};
-		const indexes = {};
-		entries.forEach((entry) => { counts[entry.type] = (counts[entry.type] || 0) + 1; });
-		entries.forEach((entry) => {
-			indexes[entry.type] = (indexes[entry.type] || 0) + 1;
-			const label = entry.type === "LineString" ? "Line" : entry.type;
-			const row = $("<div>").css({ display: "flex", alignItems: "center", gap: "6px" });
-			const canvas = document.createElement("canvas");
-			canvas.width = 40;
-			canvas.height = 28;
-			row.append(canvas).append($("<span>").text(
-				label + (counts[entry.type] > 1 ? " " + indexes[entry.type] : "")
-			));
-			legend.append(row);
-
-			const draw = () => {
-				const context = canvas.getContext("2d");
-				context.clearRect(0, 0, canvas.width, canvas.height);
-				const renderer = ol.render.toContext(context, { pixelRatio: 1 });
-				entry.styles.forEach((original) => {
-					const style = original.clone();
-					style.setText(undefined);
-					let geometry;
-					if (entry.type === "Point") {
-						const image = style.getImage();
-						if (!image || image.getImageState() !== ol.ImageState.LOADED) return;
-						const size = image.getSize();
-						const scale = image.getScaleArray();
-						const factor = size ? Math.min(1, 24 / (size[0] * Math.abs(scale[0])), 24 / (size[1] * Math.abs(scale[1]))) : 1;
-						image.setScale([scale[0] * factor, scale[1] * factor]);
-						const anchor = image.getAnchor();
-						geometry = new ol.geom.Point(size && anchor ? [
-							20 + (anchor[0] - size[0] / 2) * scale[0] * factor,
-							14 + (anchor[1] - size[1] / 2) * scale[1] * factor
-						] : [20, 14]);
-					} else if (entry.type === "LineString") {
-						geometry = new ol.geom.LineString([[4, 14], [36, 14]]);
-					} else {
-						geometry = new ol.geom.Polygon([[[5, 5], [35, 5], [35, 23], [5, 23], [5, 5]]]);
-					}
-					renderer.setStyle(style);
-					renderer.drawGeometry(geometry);
-				});
-			};
-			// Icons can still be loading when the legend is opened.
-			const images = entry.type === "Point"
-				? entry.styles.map((style) => style.getImage()).filter(Boolean) : [];
-			images.forEach((image) => {
-				if (image.getImageState() === ol.ImageState.IDLE) image.load();
-			});
-			draw();
-			Promise.all(images.map((image) => image.ready())).then(() => {
-				if (images.some((image) => image.getImageState() === ol.ImageState.ERROR)) {
-					logger("WARN", "LayerController: Unable to load an uploaded legend icon");
-				}
-				draw();
-			}).catch((error) => {
-				logger("ERROR", "LayerController: Unable to render uploaded legend - " + error.message);
-			});
-		});
+	// Decide whether a vector overlay needs a legend generated from its features.
+	usesVectorLegend(layer) {
+		const source = layer.getSource();
+		return layer instanceof ol.layer.Vector && source && typeof source.getFeatures === "function" &&
+			(layer.dropped || (!layer.get("legendImageUrl") && !layer.get("wmsLegend")));
 	}
 
 	/**
@@ -742,7 +1016,7 @@ class LayerController {
 	 * @returns () nothing
 	 * Function that refreshes the overlay legend
 	 */
-	refreshOverlayLegend(layerId) {
+	refreshOverlayLegend(layerId, availabilityOnly) {
 		// Get the referenced layer
 		var subjectLayer;
 		$.each(app.map.getLayers().getArray(), function (index, layer) {
@@ -751,70 +1025,61 @@ class LayerController {
 			}
 		});
 
-		if (subjectLayer.dropped && subjectLayer instanceof ol.layer.Vector) {
-			this.renderUploadedLegend(subjectLayer, $("#lc-legend-div-" + layerId));
-			resetLayerStatistics(subjectLayer);
+		if (!subjectLayer) return;
+		var legend = $("#lc-legend-div-" + layerId);
+		var toggle = $("#lc-overlay-control-" + layerId).find(".lc-overlay-legend-btn");
+		var setAvailable = function(available) {
+			toggle.css("visibility", available ? "visible" : "hidden");
+			if (!available) {
+				legend.hide();
+				toggle.attr("aria-expanded", "false");
+			}
+		};
+		if (this.usesVectorLegend(subjectLayer)) {
+			setAvailable(this.renderVectorLegend(subjectLayer, legend));
+			if (!availabilityOnly) resetLayerStatistics(subjectLayer);
 			return;
 		}
 
-		// If the layer config has a valid "legendImageUrl" property, use it.  Otherwise, default to a GetLegendGraphic request
-		var legendUrl;
+		// Probe the image itself: a URL may exist even when the service has no legend.
+		var source = subjectLayer.getSource();
+		var legendUrl = null;
+		// Match the layer list's text size without enlarging legend symbols for print.
+		var legendOptions = "fontName:Arial;fontAntiAliasing:true;fontColor:0x000033;fontSize:12;dpi:91";
 		if (subjectLayer.get("legendImageUrl")) {
 			legendUrl = subjectLayer.get("legendImageUrl");
-		} else {
-			var layerStyle = "";
-			if (typeof subjectLayer.getSource().getParams === "function") {
-				if (subjectLayer.getSource().getParams().STYLES) layerStyle = subjectLayer.getSource().getParams().STYLES;
-				legendUrl = subjectLayer.getSource().getLegendUrl(
-					app.map.getView().getResolution(),
-					{ legend_options: "fontName:Arial;fontAntiAliasing:true;fontColor:0x000033;fontSize:7;dpi:140", style: layerStyle }
-				);
-			}
+		} else if (source && typeof source.getLegendUrl === "function") {
+			var sourceParams = typeof source.getParams === "function" ? source.getParams() : {};
+			legendUrl = source.getLegendUrl(
+				app.map.getView().getResolution(),
+				{ legend_options: legendOptions, STYLE: sourceParams.STYLES || "" }
+			);
 		}
-
-		// Set the legend image source
+		if (!legendUrl && subjectLayer.get("wmsLegend") && source && source.layerUrl && source.layerNamespace && source.layerName) {
+			var url = new URL(source.layerUrl, window.location.href);
+			url.searchParams.set("SERVICE", "WMS");
+			url.searchParams.set("REQUEST", "GetLegendGraphic");
+			url.searchParams.set("SCALE", app.map.getView().getResolution());
+			url.searchParams.set("FORMAT", "image/png");
+			url.searchParams.set("LAYER", source.layerNamespace + ":" + source.layerName);
+			url.searchParams.set("LEGEND_OPTIONS", legendOptions);
+			legendUrl = url.href;
+		}
+		var image = legend.find("img");
+		image.off(".lcLegend");
 		if (legendUrl) {
-			$("#lc-legend-div-" + layerId + " img").attr("src", legendUrl);
-			subjectLayer.getSource().refresh();
-
-		// If no legend URL is available, check if the layer has a "wmsLegend" 
-		// property and construct a GetLegendGraphic request for it.  Assume
-		// that the layer is coming from a GeoServer source and we can steal
-		// the legend from the WMS side.
+			image.on("load.lcLegend", function() { setAvailable(true); });
+			image.on("error.lcLegend", function() {
+				logger("WARN", "LayerController: Unable to load legend for " + subjectLayer.get("title"));
+				setAvailable(false);
+			});
+			image.attr("src", legendUrl);
+			if (!availabilityOnly && source && typeof source.refresh === "function") source.refresh();
 		} else {
-			if(subjectLayer.get("wmsLegend")){
-				// Build the GetLegendGraphic request URL
-				var layerName = subjectLayer.getSource().layerName;
-				var layerNameSpace =  subjectLayer.getSource().layerNamespace;
-				var legendUrl = subjectLayer.getSource().layerUrl;
-				var params = {
-					service: "WMS",
-					request: "GetLegendGraphic",
-					scale: app.map.getView().getResolution(), // Dynamically get the scale
-					FORMAT: "image/png",
-					layer: layerNameSpace+":"+layerName // Replace with the appropriate layer name
-				};
-
-				// Make the legend request
-				$.ajax({
-					url: legendUrl,
-					type: "HEAD",
-					data: params,
-					success: function () {
-						$("#lc-legend-div-" + layerId + " img").attr("src", legendUrl + "?" + $.param(params));
-					},
-					error: function () {
-						console.error("Error accessing legend URL. Falling back to default image.");
-						$("#lc-legend-div-" + layerId + " img").attr("src", "application/img/no-legend-available.png");
-					}
-				});
-			} else {
-				$("#lc-legend-div-" + layerId + " img").attr("src", "application/img/no-legend-available.png");
-			}
+			image.removeAttr("src");
+			setAvailable(false);
 		}
-
-		// Reset layer statistics
-		resetLayerStatistics(subjectLayer);
+		if (!availabilityOnly) resetLayerStatistics(subjectLayer);
 	}
 	
 	/**
@@ -895,7 +1160,6 @@ class LayerController {
 
 		// Get layer details
 		var title = subjectLayer.get("title");
-		var opacity = subjectLayer.get("opacity");
 
 		// Load the form
 		$.ajax({
@@ -908,20 +1172,6 @@ class LayerController {
 			var maxAutocompleteValues = app.plugins.LayerController.pcfg.filterAutoPopulateMaxValues || 1000;
 			var autocompleteMinChars = app.plugins.LayerController.pcfg.filterAutoPopulateMinChars || 2;
 			var autocompleteMaxSuggestions = app.plugins.LayerController.pcfg.filterAutoPopulateMaxSuggestions || 25;
-
-			// Setup the layer opacity control
-			lForm.find("#lc-overlay-transparency").val((1 - opacity));
-
-			// Setup the WMS style picker (only when the service advertises multiple styles)
-			var availableStyles = app.plugins.LayerController.getOverlayLayerStyles(subjectLayer);
-			var initialStyle = null;
-			if (availableStyles.length > 1) {
-				var currentStyle = subjectLayer.getSource().getParams().STYLES || "";
-				var styleContainer = lForm.find("#lc-overlay-style-options");
-				app.plugins.LayerController.renderStyleOptions(styleContainer, availableStyles, "lc-overlay-style", currentStyle);
-				initialStyle = styleContainer.find("input:checked").val();
-				lForm.find("#lc-overlay-styles").show();
-			}
 
 			var collectUniqueFieldValues = function(features, fieldName) {
 				var uniqueValues = [];
@@ -1695,16 +1945,6 @@ class LayerController {
 						className: "btn-primary",
 						callback: function (result) {
 
-							// Get and set opacity
-							var newTransparency = $("#lc-overlay-transparency").val();
-
-							subjectLayer.setOpacity((1 - newTransparency));
-
-							var newStyle = $("input[name='lc-overlay-style']:checked").val();
-							if (initialStyle !== null && typeof newStyle === "string" && newStyle !== initialStyle) {
-								app.plugins.LayerController.setOverlayLayerStyle(subjectLayer, newStyle);
-							}
-
 							// Get and set CQL filter
 							if (subjectLayer.get("attributes")) {
 								// Build attribute type map for value quoting
@@ -2019,10 +2259,13 @@ class LayerController {
 		// Clear addable layer store
 		app.plugins.LayerController.addableLayerStore = [];
 
-		var sourceCount = app.plugins.LayerController.pcfg.additionalSources.length;
+		var sources = this.pcfg.additionalSources;
+		var sourceCount = sources.length;
 		var completedSourceCount = 0;
+		var searchErrors = [];
 		var finalizeSearch = function() {
 			app.plugins.LayerController.renderAddableLayers(!!(searchTerm && searchTerm.trim()));
+			if (searchErrors.length) $("#lc-layer-results-status").append(document.createTextNode(". Search errors: " + searchErrors.join("; ")));
 			$("#lc-matching-layers").attr("aria-busy", "false");
 
 			app.plugins.LayerController.searchForLayersIsWorking = false;
@@ -2032,7 +2275,8 @@ class LayerController {
 			}, 100);
 		};
 
-		var completeSourceSearch = function(matchedLayers) {
+		var completeSourceSearch = function(matchedLayers, error) {
+			if (error) searchErrors.push(error);
 			if (matchedLayers && matchedLayers.length > 0) {
 				$.merge(app.plugins.LayerController.addableLayerStore, matchedLayers);
 			}
@@ -2048,7 +2292,7 @@ class LayerController {
 		}
 
 		// For each additional source configured, get it's list of available layers
-		$.each(app.plugins.LayerController.pcfg.additionalSources, function (index, source) {
+		$.each(sources, function (index, source) {
 			if (source.type === "arcgis-online-search") {
 				app.plugins.LayerController.fetchArcGISOnlineSearchResults(source, searchTerm, completeSourceSearch);
 				return;
@@ -2116,6 +2360,7 @@ class LayerController {
 		});
 	}
 
+	// Derive a readable group from explicit grouping, layer namespace, or source.
 	getAddableLayerGroup(layer) {
 		if (typeof layer.sourceGrouping === "string" && layer.sourceGrouping.trim()) return layer.sourceGrouping.trim();
 		var name = String(layer.Name || "");
@@ -2125,6 +2370,7 @@ class LayerController {
 		return (schema || namespace || layer.sourceName || "Other Layers").replace(/^WHSE_/i, "").replace(/_/g, " ");
 	}
 
+	// Return browse-store indexes matching the selected source filter.
 	getSourceFilteredLayerIndexes() {
 		var sourceFilter = $("#lc-source-filter").val() || "";
 		var indexes = [];
@@ -2134,18 +2380,21 @@ class LayerController {
 		return indexes;
 	}
 
-	renderAddableLayers(expandGroups) {
+	// Render sorted, grouped results for either the browse or URL layer store.
+	renderAddableLayers(expandGroups, listType) {
 		var controller = this;
+		var isUrlList = listType === "url";
+		var store = isUrlList ? this.urlAddableLayerStore : this.addableLayerStore;
 		var groups = new Map();
-		var visibleIndexes = this.getSourceFilteredLayerIndexes();
+		var visibleIndexes = isUrlList ? store.map(function(layer, index) { return index; }) : this.getSourceFilteredLayerIndexes();
 		$.each(visibleIndexes, function(i, index) {
-			var layer = controller.addableLayerStore[index];
+			var layer = store[index];
 			var groupName = controller.getAddableLayerGroup(layer);
 			if (!groups.has(groupName)) groups.set(groupName, []);
 			groups.get(groupName).push({ index: index, layer: layer });
 		});
 
-		var container = $("#lc-matching-layers").empty();
+		var container = $(isUrlList ? "#lc-url-matching-layers" : "#lc-matching-layers").empty();
 		var groupNames = Array.from(groups.keys()).sort(function(a, b) { return a.localeCompare(b); });
 		$.each(groupNames, function(groupIndex, groupName) {
 			var entries = groups.get(groupName).sort(function(a, b) {
@@ -2167,9 +2416,6 @@ class LayerController {
 					"aria-controls": "lc-addable-layer-options",
 					title: "Show or hide style and metadata"
 				}).addClass("lc-toggle-addable-layer").text(entry.layer.Title || entry.layer.Name).appendTo(text);
-				if (entry.layer.Abstract) {
-					$("<div></div>").addClass("lc-addable-description").text(controller.stripHtml(entry.layer.Abstract)).appendTo(text);
-				}
 				if (entry.layer.sourceName) $("<small></small>").text(entry.layer.sourceName).appendTo(text);
 				$("<button></button>").attr({
 					type: "button",
@@ -2181,13 +2427,35 @@ class LayerController {
 			group.appendTo(container);
 		});
 		var count = visibleIndexes.length;
-		$("#lc-layer-results-status").text(count ? count + " layers in " + groupNames.length + " groups" : "No layers found. Try another search.");
+		$(isUrlList ? "#lc-url-layer-results-status" : "#lc-layer-results-status").text(count ? count + " layers in " + groupNames.length + " groups" : "No layers found. Try another search.");
+		this.updateAddableLayerButtons();
 	}
 
+	// Synchronize the Added indicators in both result lists with current overlays.
+	updateAddableLayerButtons() {
+		var controller = this;
+		// Derive the indicator from the map so both lists and duplicate layers stay in sync.
+		$("#lc-matching-layers, #lc-url-matching-layers").each(function() {
+			var store = this.id === "lc-url-matching-layers" ? controller.urlAddableLayerStore : controller.addableLayerStore;
+			$(this).find(".lc-add-addable-layer").each(function() {
+				var button = $(this);
+				var layer = store[Number(button.attr("data-layer-index"))];
+				if (!layer) return;
+				var added = controller.layerAlreadyAddedFromDescriptor(layer);
+				var title = layer.Title || layer.Name;
+				button.toggleClass("lc-add-addable-layer-added", added)
+					.attr("aria-label", added ? "Added " + title + "; add another" : "Add " + title)
+					.text(added ? "Added" : "Add");
+			});
+		});
+	}
+
+	// Close the shared style and metadata panel and clear its selection.
 	clearAddableLayerSelection() {
 		this.selectedAddableLayerIndex = null;
-		$("#lc-matching-layers .lc-addable-layer").removeClass("lc-addable-layer-selected");
-		$("#lc-matching-layers .lc-toggle-addable-layer").attr("aria-expanded", "false");
+		this.selectedAddableLayerList = null;
+		$("#lc-matching-layers .lc-addable-layer, #lc-url-matching-layers .lc-addable-layer").removeClass("lc-addable-layer-selected");
+		$("#lc-matching-layers .lc-toggle-addable-layer, #lc-url-matching-layers .lc-toggle-addable-layer").attr("aria-expanded", "false");
 		$("#lc-addable-layer-options").hide().appendTo("#lc-addable-layer-options-host");
 		$("#lc-layer-details, #lc-layer-styles").hide();
 		$("#lc-layer-styles").prop("open", true);
@@ -2195,18 +2463,22 @@ class LayerController {
 		$("#lc-layer-style-options").empty();
 	}
 
-	selectAddableLayer(index) {
+	// Place the shared options panel beneath the selected result.
+	selectAddableLayer(index, listType) {
 		this.clearAddableLayerSelection();
 		this.selectedAddableLayerIndex = index;
-		var card = $("#lc-matching-layers .lc-addable-layer").filter(function() {
+		this.selectedAddableLayerList = listType || "browse";
+		var store = this.selectedAddableLayerList === "url" ? this.urlAddableLayerStore : this.addableLayerStore;
+		var card = $(this.selectedAddableLayerList === "url" ? "#lc-url-matching-layers .lc-addable-layer" : "#lc-matching-layers .lc-addable-layer").filter(function() {
 			return Number($(this).attr("data-layer-index")) === index;
 		});
 		card.addClass("lc-addable-layer-selected").find(".lc-toggle-addable-layer").attr("aria-expanded", "true");
 		$("#lc-addable-layer-options").insertAfter(card).show();
 		this.showOverlayLayerDetails();
-		this.showAddableLayerStyles(this.addableLayerStore[index]);
+		this.showAddableLayerStyles(store[index]);
 	}
 
+	// Show selectable WMS styles when the result advertises multiple choices.
 	showAddableLayerStyles(layer) {
 		var styles = layer.Style || [];
 		if (layer.layerAdderType || styles.length < 2) return;
@@ -2215,6 +2487,7 @@ class LayerController {
 		$("#lc-layer-styles").show();
 	}
 
+	// Render a style radio group with available, safe legend previews.
 	renderStyleOptions(container, styles, radioName, selectedStyleName) {
 		container.empty();
 		var hasSelection = styles.some(function(style) { return (style.Name || "") === selectedStyleName; });
@@ -2239,6 +2512,7 @@ class LayerController {
 		});
 	}
 
+	// Return thumbnail candidates in priority order, ending with the default image.
 	getBaseLayerThumbnailUrls(layer) {
 		var urls = [];
 		if (layer.get("thumbnailUrl")) urls.push(layer.get("thumbnailUrl"));
@@ -2253,6 +2527,7 @@ class LayerController {
 		return urls;
 	}
 
+	// Build a representative BC thumbnail request for supported base-layer sources.
 	getGeneratedBaseLayerThumbnailUrl(layer) {
 		var source = layer.getSource();
 		if (!source) return null;
@@ -2367,6 +2642,7 @@ class LayerController {
 		$(header).find(".counter").text(count);
 	}
 
+	// Normalize an endpoint for matching configured WMS capabilities.
 	normalizeServiceUrl(url) {
 		try {
 			var parsedUrl = new URL(url, window.location.href);
@@ -2376,6 +2652,7 @@ class LayerController {
 		}
 	}
 
+	// Search nested WMS capabilities for the named or unqualified layer.
 	findCapabilitiesLayer(layers, layerName) {
 		var unqualifiedName = layerName.substring(layerName.lastIndexOf(":") + 1);
 		var match = null;
@@ -2390,33 +2667,132 @@ class LayerController {
 		return match;
 	}
 
-	getOverlayLayerStyles(layer) {
-		if (Array.isArray(layer.get("availableStyles"))) return layer.get("availableStyles");
+	// Find the cached capabilities entry for a single-layer WMS overlay.
+	getOverlayCapabilitiesLayer(layer) {
 		var source = layer.getSource();
-		if (!(source instanceof ol.source.ImageWMS || source instanceof ol.source.TileWMS)) return [];
+		if (!(source instanceof ol.source.ImageWMS || source instanceof ol.source.TileWMS)) return null;
 
 		var layerName = String(source.getParams().LAYERS || "");
-		if (!layerName || layerName.indexOf(",") !== -1) return [];
+		if (!layerName || layerName.indexOf(",") !== -1) return null;
 		var sourceUrl = (source instanceof ol.source.TileWMS) ? (source.getUrls() || [])[0] : source.getUrl();
 		var normalizedUrl = this.normalizeServiceUrl(sourceUrl);
-		var styles = [];
+		var match = null;
 		$.each(this.pcfg.additionalSources || [], function(index, additionalSource) {
 			if (additionalSource.type === "arcgis-online-search") return;
 			if (app.plugins.LayerController.normalizeServiceUrl(additionalSource.url) !== normalizedUrl) return;
 			var gcJson = app.plugins.LayerController.getCapabilitiesCache[app.plugins.LayerController.getAdditionalSourceCacheKey(additionalSource)];
 			var capLayer = (gcJson && gcJson.Capability) ? app.plugins.LayerController.findCapabilitiesLayer([gcJson.Capability.Layer], layerName) : null;
-			if (capLayer && Array.isArray(capLayer.Style)) {
-				styles = capLayer.Style;
+			if (capLayer) {
+				match = capLayer;
 				return false;
 			}
 		});
-		return styles;
+		return match;
 	}
 
+	// Prefer styles attached to the overlay, then consult cached capabilities.
+	getOverlayLayerStyles(layer) {
+		if (Array.isArray(layer.get("availableStyles"))) return layer.get("availableStyles");
+		var capLayer = this.getOverlayCapabilitiesLayer(layer);
+		return capLayer && Array.isArray(capLayer.Style) ? capLayer.Style : [];
+	}
+
+	// Fit the map to a valid advertised, explicit, or loaded layer extent.
+	zoomToOverlayLayer(layerId) {
+		var layer = getLayerById(layerId);
+		if (!layer) {
+			bootbox.alert("The layer is no longer available.");
+			return;
+		}
+		var extent = layer.getExtent();
+		var source = layer.getSource();
+		var capLayer = this.getOverlayCapabilitiesLayer(layer);
+		var geographicExtent = layer.get("geographicExtent") || (capLayer && capLayer.EX_GeographicBoundingBox);
+		// Prefer a complete advertised extent over the features currently loaded in the map.
+		if (!extent && Array.isArray(geographicExtent) && geographicExtent.length === 4 &&
+			geographicExtent.every(Number.isFinite) && !ol.extent.isEmpty(geographicExtent)) {
+			extent = ol.proj.transformExtent(geographicExtent, "EPSG:4326", app.map.getView().getProjection());
+		}
+		if (!extent && source instanceof ol.source.Cluster) source = source.getSource();
+		if (!extent && source && typeof source.getExtent === "function") extent = source.getExtent();
+		if (!extent || extent.length !== 4 || !extent.every(Number.isFinite) || ol.extent.isEmpty(extent)) {
+			bootbox.alert("No extent is available for this layer.");
+			return;
+		}
+		app.map.getView().fit(extent, { duration: 700, maxZoom: 18 });
+	}
+
+	// Open controls for an overlay's transparency and available WMS styles.
+	openOverlayStylingWindow(layerId) {
+		var layer = getLayerById(layerId);
+		if (!layer) {
+			bootbox.alert("The layer is no longer available.");
+			return;
+		}
+		if (!app.plugins.MultiFloatingWindow) {
+			logger("ERROR", "LayerController: MultiFloatingWindow is required for Layer Styling");
+			bootbox.alert("Layer Styling requires the MultiFloatingWindow plugin.");
+			return;
+		}
+		var windowId = "lc-layer-styling-" + layerId;
+		var content = $("<div></div>").addClass("p-2");
+		$("<p></p>").addClass("fw-bold").text(layer.get("title")).appendTo(content);
+		var transparencyId = "lc-overlay-transparency-" + layerId;
+		var transparencyGroup = $("<div></div>").addClass("input-group input-group-sm mb-2").appendTo(content);
+		$("<label></label>").addClass("input-group-text").attr("for", transparencyId).text("Layer Transparency").appendTo(transparencyGroup);
+		var transparency = $("<input>").attr({
+			id: transparencyId, type: "range", min: 0, max: 1, step: 0.1
+		}).addClass("form-control form-control-sm form-range lc-overlay-transparency").val(1 - layer.getOpacity()).appendTo(transparencyGroup);
+		// Apply slider input immediately without rounding the layer on window open.
+		var lastTransparency = transparency.val();
+		transparency.on("input change", function() {
+			if (getLayerById(layerId) !== layer) {
+				bootbox.alert("The layer is no longer available.");
+				return;
+			}
+			var newTransparency = transparency.val();
+			if (newTransparency !== lastTransparency) {
+				layer.setOpacity(1 - Number(newTransparency));
+				lastTransparency = newTransparency;
+				rememberState();
+			}
+		});
+		var source = layer.getSource();
+		var styles = source && typeof source.getParams === "function" && typeof source.updateParams === "function"
+			? this.getOverlayLayerStyles(layer) : [];
+		var options;
+		var initialStyle;
+		if (!styles.length) {
+			$("<p></p>").text("No selectable styles are available for this layer.").appendTo(content);
+		} else {
+			$("<p></p>").addClass("small text-muted").text("Choose how this layer will be displayed on the map.").appendTo(content);
+			options = $("<div></div>").addClass("lc-overlay-style-options").attr({
+				role: "radiogroup",
+				"aria-label": "Layer style"
+			}).appendTo(content);
+			var currentStyle = source.getParams().STYLES || "";
+			this.renderStyleOptions(options, styles, "lc-overlay-style-" + layerId, currentStyle);
+			initialStyle = options.find("input:checked").val();
+			// Selecting a style updates the map and any open legend immediately.
+			options.on("change", "input", function() {
+				if (getLayerById(layerId) !== layer) {
+					bootbox.alert("The layer is no longer available.");
+					return;
+				}
+				if (this.value !== initialStyle) {
+					app.plugins.LayerController.setOverlayLayerStyle(layer, this.value);
+					initialStyle = this.value;
+				}
+			});
+		}
+		app.plugins.MultiFloatingWindow.open(windowId, "Layer Styling", content, 400, 300);
+	}
+
+	// Apply a WMS style, refresh its legend, and persist the map state.
 	setOverlayLayerStyle(layer, styleName) {
 		layer.getSource().updateParams({ STYLES: styleName });
 		var layerId = ol.util.getUid(layer);
-		if ($("#lc-legend-div-" + layerId).css("display") != "none") this.refreshOverlayLegend(layerId);
+		this.refreshOverlayLegend(layerId, $("#lc-legend-div-" + layerId).css("display") == "none");
 		rememberState();
 	}
 
@@ -2441,11 +2817,16 @@ class LayerController {
 		// Configure and show overlay control
 		if (layer.get("visible")) clone.find("input").prop("checked", true);
 		clone.find(".lc-overlay-chkbox").attr("id", "lc-overlay-chkbox-" + ol.util.getUid(layer));
-		clone.find(".form-check-label").html(layer.get("title"));
+		clone.find(".form-check-label").text(layer.get("title"));
 		clone.find(".form-check-label").attr("id", "lc-ol-title-" + ol.util.getUid(layer));
 		clone.find(".form-check-label").attr("for", "lc-overlay-chkbox-" + ol.util.getUid(layer)); // associate label with checkbox (so clicking on label also changes state)
 		clone.find(".lc-layer-toolbox").attr("id", "lc-layer-toolbox-" + ol.util.getUid(layer));
 		clone.find(".lc-legend").attr("id", "lc-legend-div-" + ol.util.getUid(layer));
+		// Associate the toggle with its legend and layer name for assistive technology.
+		clone.find(".lc-overlay-legend-btn").attr({
+			"aria-controls": "lc-legend-div-" + ol.util.getUid(layer),
+			"aria-describedby": "lc-ol-title-" + ol.util.getUid(layer)
+		});
 		$(clone).show();
 
 		// Register toggle visibility checkbox 
@@ -2459,6 +2840,34 @@ class LayerController {
 			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
 			app.plugins.LayerController.showOverlayLegend(layerId);
 		});
+
+		// Register layer actions without changing visibility or removal permissions.
+		clone.find(".lc-overlay-zoom-menu-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.zoomToOverlayLayer(layerId);
+		});
+		clone.find(".lc-overlay-styling-menu-btn").click(function () {
+			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+			app.plugins.LayerController.openOverlayStylingWindow(layerId);
+		});
+		// Only advertise attribute viewing for explicitly configured layers.
+		if (layer.get("attributeViewer") === true) {
+			clone.find(".lc-overlay-attributes-menu-btn").show().click(function () {
+				var viewer = app.plugins.AttributeTableViewer;
+				if (!viewer || !$("#ATV-layer-list").length) {
+					bootbox.alert("The Attribute Viewer is not available or has not finished loading.");
+					return;
+				}
+				if (!layer.getSource() || typeof layer.getSource().getFeatures !== "function" || !Array.isArray(layer.get("fields"))) {
+					bootbox.alert("This layer does not have the features and fields required by the Attribute Viewer.");
+					return;
+				}
+				// The viewer lists visible layers, so enable the layer through its normal control first.
+				if (!layer.getVisible()) clone.find(".lc-overlay-chkbox").prop("checked", true).trigger("change");
+				if ($("#bottom-bar").css("display") === "none") showBottomBar();
+				viewer.getConfiguredLayers(layer);
+			});
+		}
 
 		// Register layer modify button
 		clone.find(".lc-modify-overlay-btn").click(function () {
@@ -2474,6 +2883,7 @@ class LayerController {
 
 		// Show and register layer remove button requested
 		if (allowLayerRemoval) {
+			clone.find(".lc-overlay-remove-menu-divider").show();
 			clone.find(".lc-overlay-remove-menu-btn").show();
 			clone.find(".lc-overlay-remove-menu-btn").click(function () {
 				var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
@@ -2681,6 +3091,26 @@ class LayerController {
 
 		// Update the layer status
 		app.plugins.LayerController.showLayerStatus(ol.util.getUid(layer));
+		// Coalesce source and style changes, including batches of added features.
+		this.refreshOverlayLegend(ol.util.getUid(layer), true);
+		if (layer instanceof ol.layer.Vector) {
+			let pending = false;
+			const key = layer.on("change", function() {
+				if (pending) return;
+				pending = true;
+				setTimeout(function() {
+					pending = false;
+					if (!document.documentElement.contains(clone[0])) {
+						ol.Observable.unByKey(key);
+						return;
+					}
+					const controller = app.plugins.LayerController;
+					if (controller.usesVectorLegend(layer) || (!layer.get("legendImageUrl") && layer.get("wmsLegend"))) {
+						controller.refreshOverlayLegend(ol.util.getUid(layer), true);
+					}
+				}, 0);
+			});
+		}
 	}
 
 	/**
@@ -2692,7 +3122,8 @@ class LayerController {
 	showOverlayLayerDetails() {
 		// Get the selected layer detail
 		var selectedLayerIndex = this.selectedAddableLayerIndex;
-		var selectedLayer = app.plugins.LayerController.addableLayerStore[selectedLayerIndex];
+		var store = this.selectedAddableLayerList === "url" ? this.urlAddableLayerStore : this.addableLayerStore;
+		var selectedLayer = store[selectedLayerIndex];
 
 		// Start the details table
 		var details = "<table><tbody>";
@@ -2742,11 +3173,12 @@ class LayerController {
 	 * @returns () nothing
 	 * Function that adds a layer to the map using its store index
 	 */
-	addOverlayLayer(index) {
+	addOverlayLayer(index, listType) {
 		// Get the selected layer detail
-		var selectedLayer = app.plugins.LayerController.addableLayerStore[index];
+		var store = listType === "url" ? this.urlAddableLayerStore : this.addableLayerStore;
+		var selectedLayer = store[index];
 		if (!selectedLayer) return;
-		if (index === this.selectedAddableLayerIndex) {
+		if (index === this.selectedAddableLayerIndex && (listType || "browse") === this.selectedAddableLayerList) {
 			var selectedStyle = $("input[name='lc-layer-style']:checked").val();
 			if (typeof selectedStyle === "string") selectedLayer = $.extend({}, selectedLayer, { selectedStyle: selectedStyle });
 		}
@@ -3318,23 +3750,48 @@ class LayerController {
 				//$(".dropdown-item").css("font-size", "0.9em");
 			}
 
-			// Register the legend updater for the zoom end event
+			// Refresh grouped and ungrouped legends, including collapsed vector legends on zoom.
+			let legendResolution = app.map.getView().getResolution();
 			$(app.map).on("moveend", function (e) {
-				$(".lc-fs-overlays .lc-fs-content").children("div").each(function () {
+				const resolution = app.map.getView().getResolution();
+				const resolutionChanged = resolution !== legendResolution;
+				legendResolution = resolution;
+				$(".lc-fs-overlays .lc-fs-content").find(".lc-overlay-control").each(function () {
 					var layerId = $(this).attr("layerId");
 					if (layerId) {
-						if ($("#lc-legend-div-" + layerId).css("display") != "none") {
+						const layer = app.map.getLayers().getArray().find((item) => ol.util.getUid(item) == layerId);
+						if (layer && app.plugins.LayerController.usesVectorLegend(layer)) {
+							if (resolutionChanged) app.plugins.LayerController.refreshOverlayLegend(layerId, true);
+						} else if ($("#lc-legend-div-" + layerId).css("display") != "none") {
 							app.plugins.LayerController.refreshOverlayLegend(layerId);
 						}
 					}
 				});
 			});
 
-			// If "additionalSources" is configured, show and register the dynamic layer adder fieldset
-			if (app.plugins.LayerController.pcfg.additionalSources) {
+			// The URL service adder is available even without a configured layer catalogue.
+			if (!app.plugins.LayerController.pcfg.additionalSources) app.plugins.LayerController.pcfg.additionalSources = [];
+			{
+				// Keep visible results in sync with layers added or removed anywhere in the app.
+				app.map.getLayers().on(["add", "remove"], function() {
+					app.plugins.LayerController.updateAddableLayerButtons();
+				});
 
 				// Show the fieldset
 				app.plugins.LayerController.tabContent.find(".lc-fs-layer-adder").show();
+				$("#lc-service-form").on("submit", function(event) {
+					event.preventDefault();
+					app.plugins.LayerController.connectUrlService();
+				});
+				$("#lc-service-url").on("input", function() {
+					try {
+						var serviceType = app.plugins.LayerController.getUrlServiceType($(this).val());
+						if (serviceType) $("#lc-service-type").val(serviceType);
+					} catch (error) {
+						// Partial URLs are validated on submit, not while the user is typing.
+						$("#lc-service-status").text("");
+					}
+				});
 
 				// Populate the source filter (only useful when more than one source is configured)
 				var sourceNames = [];
@@ -3367,25 +3824,26 @@ class LayerController {
 					}, 650);
 				});
 
-				$("#lc-matching-layers").on("click", ".lc-toggle-addable-layer", function () {
+				$("#lc-matching-layers, #lc-url-matching-layers").on("click", ".lc-toggle-addable-layer", function () {
 					var controller = app.plugins.LayerController;
 					var index = Number($(this).attr("data-layer-index"));
-					if (controller.selectedAddableLayerIndex === index) {
+					var listType = $(this).closest("#lc-url-matching-layers").length ? "url" : "browse";
+					if (controller.selectedAddableLayerIndex === index && controller.selectedAddableLayerList === listType) {
 						controller.clearAddableLayerSelection();
 					} else {
-						controller.selectAddableLayer(index);
+						controller.selectAddableLayer(index, listType);
 					}
 				});
 
-				$("#lc-matching-layers").on("click", ".lc-add-addable-layer", function () {
+				$("#lc-matching-layers, #lc-url-matching-layers").on("click", ".lc-add-addable-layer", function () {
 					var button = $(this);
-					if (button.hasClass("lc-add-addable-layer-added")) return;
-					app.plugins.LayerController.addOverlayLayer(Number(button.attr("data-layer-index")));
-					button.addClass("lc-add-addable-layer-added").prop("disabled", true)
-						.html('<span class="lc-added-check" aria-hidden="true">&#10003;</span> Added!');
-					setTimeout(function () {
-						button.removeClass("lc-add-addable-layer-added").prop("disabled", false).text("Add");
-					}, 1500);
+					var listType = button.closest("#lc-url-matching-layers").length ? "url" : "browse";
+					app.plugins.LayerController.addOverlayLayer(Number(button.attr("data-layer-index")), listType);
+					// Briefly show the check while leaving the Added label in place.
+					if (button.hasClass("lc-add-addable-layer-added")) {
+						var check = $('<span class="lc-added-check" aria-hidden="true">&#10003; </span>').prependTo(button);
+						setTimeout(function() { check.remove(); }, 1500);
+					}
 				});
 
 				// Register the clear filter button

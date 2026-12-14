@@ -36,12 +36,43 @@ class ZoomToGeoLocation {
 
 		addMapControl(element, this.zonePosition);
 
-		$(".device-location-btn").click(function(){
-			if (showBlip){
-				showGeoLocationOnMap(); // Display the user locations blip on the map
-			}
-			zoomToGeoLocation(app.config.map.zoom.max); // Zoom into the user coordinates with the max zoom level
-			trackAnalyticsEvent(app.plugins.ZoomToGeoLocation.name, "Zoom To GeoLocation Clicked", null, null);
+		button.type = "button";
+		button.setAttribute("aria-label", "Zoom to device location");
+		button.addEventListener("click", () => {
+			// Prevent overlapping requests and show feedback while the device finds a fix.
+			if (button.disabled) return;
+			button.disabled = true;
+			button.setAttribute("aria-busy", "true");
+			element.title = "Getting device location...";
+			trackAnalyticsEvent(this.name, "Zoom To GeoLocation Clicked", null, null);
+
+			getGeoLocation(function(geoLoc, error) {
+				button.disabled = false;
+				button.removeAttribute("aria-busy");
+				element.title = "Zoom to device location";
+				if (error) {
+					var messages = {
+						0: "Geolocation is not supported by this browser.",
+						1: "Location access was denied. Allow location access for this site in your browser settings.",
+						2: "Your location is unavailable. Check that device location services are enabled.",
+						3: "Getting your location timed out. Please try again."
+					};
+					bootbox.dialog({
+						title: "Device location",
+						message: messages[error.code] || "Cannot determine your current location. Please try again.",
+						closeButton: true
+					});
+					return;
+				}
+
+				// Use the same fix for both common helpers so the marker and map stay aligned.
+				if (showBlip) showGeoLocationOnMap(undefined, geoLoc);
+				zoomToGeoLocation(app.config.map.zoom.max, geoLoc);
+			}, {
+				enableHighAccuracy: this.pcfg.enableHighAccuracy === true,
+				timeout: 5000,
+				maximumAge: 30000
+			});
 		});
 
 	

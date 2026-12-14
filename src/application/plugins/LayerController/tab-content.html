@@ -26,23 +26,60 @@
 	}
 	.layer-switcher .lc-overlay-control {
 		position: relative;
-		padding-right: 5px;
-		padding-top: 1px;
-		margin: 0px;
+		display: grid;
+		grid-template-columns: 20px 16px minmax(0, 1fr) auto;
+		align-items: center;
+		column-gap: 6px;
+		padding: 3px 7px;
+		margin: 0px 0;
+		border: 1px solid #d6e1ec;
+		border-radius: 0;
+		background: #fff;
+		box-shadow: 0 1px 3px rgba(35, 70, 107, 0.06);
+		color: #23466b;
+		line-height: 1.5;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
-	.layer-switcher .lc-overlay-control:last-child {
-		padding-bottom: 3px;
-		border-bottom: 1px solid #e4ebf2;
+	.layer-switcher .lc-overlay-control:has(.lc-overlay-chkbox:checked) {
+		background: linear-gradient(90deg, #f0f6ff, #fff 75%);
 	}
-	
-	/* Start override for when layer controls are in a group */
-	.lc-overlay-group-list .lc-overlay-control {
-		line-height: 1.75;
+	.layer-switcher .lc-overlay-control:hover,
+	.layer-switcher .lc-overlay-control:focus-within {
+		border-color: #8aafd6;
+		box-shadow: 0 2px 6px rgba(35, 70, 107, 0.12);
 	}
-	.lc-overlay-group-list .lc-overlay-control:last-child {
-		padding-bottom: 0px;
+	.layer-switcher .lc-overlay-control.ui-sortable-helper {
+		box-shadow: 0 6px 18px rgba(35, 70, 107, 0.2);
+		cursor: grabbing;
 	}
-	/* End override for when layer controls are in a group */
+	.layer-switcher .lc-overlay-control.form-check .form-check-label {
+		min-width: 0;
+		margin: 0;
+		font-weight: 500;
+		overflow-wrap: anywhere;
+		cursor: pointer;
+	}
+	.layer-switcher .lc-overlay-control .lc-overlay-chkbox {
+		float: none;
+		width: 16px;
+		height: 16px;
+		margin: 0;
+		cursor: pointer;
+	}
+	/* Keep the legend below the entire row without clipping dropdown menus. */
+	.lc-overlay-control .lc-legend {
+		grid-column: 1 / -1;
+		margin-top: 8px;
+		padding-top: 8px;
+		/* Align legend content with the label after the toggle, checkbox, and grid gaps. */
+		padding-left: 48px;
+		border-top: 1px solid #e4ebf2;
+		overflow-wrap: anywhere;
+	}
+	.lc-overlay-control .lc-legend img {
+		max-width: 100%;
+		height: auto;
+	}
 
 	.lc-fs-baselayers .lc-fs-content {
 		display: grid;
@@ -110,15 +147,82 @@
 		margin-bottom: 4px;
 	}
 	.lc-layer-toolbox {
+		position: relative;
+		display: flex;
+		align-items: center;
+		flex-wrap: nowrap;
+		justify-content: flex-end;
+		gap: 2px;
+		width: 60px;
+		padding-left: 30px;
+		margin-top: 0;
+	}
+	.lc-layer-toolbox > .oi,
+	.lc-layer-toolbox > .lc-overlay-more-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		top: 0;
+		width: 28px;
+		height: 28px;
+		margin: 0;
+		border-radius: 6px;
+		font-size: 12px;
+		color: #53677c;
+	}
+	.lc-layer-toolbox > .oi:not(.lc-overlay-working):hover,
+	.lc-layer-toolbox > .lc-overlay-more-btn:hover {
+		color: #0d6efd;
+		background: #e4efff;
+	}
+	.lc-layer-toolbox > .lc-overlay-error-btn {
+		color: #b02a37;
+	}
+	/* Status icons share a reserved slot so loading never changes the row layout. */
+	.lc-layer-toolbox > .lc-overlay-working,
+	.lc-layer-toolbox > .lc-overlay-error-btn {
 		position: absolute;
-		top: 0px;
-		right: 2px;
+		left: 0;
+	}
+	@media (pointer: coarse) {
+		.lc-layer-toolbox > .oi,
+		.lc-layer-toolbox > .lc-overlay-more-btn {
+			width: 32px;
+			height: 36px;
+		}
+		.lc-layer-toolbox {
+			width: 68px;
+			padding-left: 34px;
+		}
 	}
 	.lc-layer-toolbox .lc-menu-icon {
-		font-size: 13px;
+		font-size: 12px;
 		margin-right: 7px;
 		text-align: center;
 		width: 20px;
+	}
+	/* Match the action menu to the layer rows rather than Bootstrap's larger default. */
+	.lc-layer-toolbox .dropdown-menu {
+		min-width: 180px;
+		padding: 4px 0;
+		border-color: #d6e1ec;
+		border-radius: 4px;
+		box-shadow: 0 2px 6px rgba(35, 70, 107, 0.12);
+		font-size: 12px;
+	}
+	.lc-layer-toolbox .dropdown-item {
+		padding: 6px 8px;
+		color: #23466b;
+		line-height: 1.5;
+	}
+	.lc-layer-toolbox .dropdown-item:hover,
+	.lc-layer-toolbox .dropdown-item:focus {
+		background: #e4efff;
+		color: #0d6efd;
+	}
+	.lc-layer-toolbox .dropdown-divider {
+		margin: 4px 0;
+		border-color: #e4ebf2;
 	}
 	.lc-overlay-error-btn {
 		font-size: 10px;
@@ -202,20 +306,39 @@
 		border-radius: 12px;
 		background: #dfe8f2;
 	}
-	.lc-modify-overlay-btn {
-		font-size: 10px;
-		cursor: pointer;
-		margin-left: 2px;
-	}
 	.lc-overlay-legend-btn {
-		font-size: 10px;
+		display: grid;
+		visibility: hidden;
+		place-items: center;
+		width: 20px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: #23466b;
 		cursor: pointer;
-		margin-left: 2px;
+	}
+	/* Rotate the chevron when the associated legend is expanded. */
+	.lc-overlay-legend-btn::before {
+		content: '';
+		width: 7px;
+		height: 7px;
+		border-right: 2px solid currentColor;
+		border-bottom: 2px solid currentColor;
+		transform: rotate(-45deg);
+	}
+	.lc-overlay-legend-btn[aria-expanded="true"]::before {
+		transform: rotate(45deg);
+	}
+	.lc-overlay-legend-btn:focus-visible {
+		outline: 2px solid #0d6efd;
+		outline-offset: 1px;
 	}
 	.lc-overlay-more-btn {
-		font-size: 10px;
+		padding: 0;
+		border: 0;
+		background: transparent;
 		cursor: pointer;
-		margin-left: 2px;
 	}
 	.lc-overlay-btn-disabled {
 		color: #d3d3d3;
@@ -233,6 +356,41 @@
 		font-size: 10px;
 		cursor: pointer;
 		margin-left: 2px;
+	}
+	/* Keep both layer-adder tabs usable in narrow sidebars without horizontal scrolling. */
+	.lc-adder-tabs {
+		display: flex;
+		flex-wrap: nowrap;
+		border-bottom: 1px solid #d6e1ec;
+		margin-bottom: 12px;
+	}
+	.lc-adder-tabs .nav-link {
+		flex: 1 1 0;
+		min-width: 0;
+		min-height: 44px;
+		padding: 8px 4px;
+		border: 0;
+		border-bottom: 2px solid transparent;
+		border-radius: 0;
+		color: #53677c;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+	}
+	.lc-adder-tabs .nav-link.active {
+		color: #0d6efd;
+		background: transparent;
+		border-bottom-color: #0d6efd;
+	}
+	.lc-adder-tabs .nav-link:focus-visible {
+		outline: 2px solid #0d6efd;
+		outline-offset: -2px;
+	}
+	#lc-service-url-panel .form-label,
+	#lc-service-status,
+	#lc-url-layer-results-status {
+		font-size: 12px;
 	}
 	#lc-matching-layers {
 		max-height: none;
@@ -271,18 +429,29 @@
 		background: #fff;
 		border-radius: 0 0 4px 4px;
 	}
+	/* Match the compact rows, typography, and hover treatment of the layer list. */
 	.lc-addable-layer {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 8px;
-		margin-bottom: 4px;
-		border: 1px solid #e4ebf2;
-		border-radius: 4px;
+		gap: 6px;
+		padding: 3px 7px;
+		margin: 0;
+		border: 1px solid #d6e1ec;
+		border-radius: 0;
 		background: #fff;
+		box-shadow: 0 1px 3px rgba(35, 70, 107, 0.06);
+		color: #23466b;
 		font-size: 12px;
+		line-height: 1.5;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	}
+	.lc-addable-layer:hover,
+	.lc-addable-layer:focus-within {
+		border-color: #8aafd6;
+		box-shadow: 0 2px 6px rgba(35, 70, 107, 0.12);
 	}
 	.lc-addable-layer-text {
+		position: relative;
 		flex: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
@@ -300,22 +469,19 @@
 		min-width: 70px;
 		white-space: nowrap;
 	}
+	/* Distinguish layers already on the map while keeping the button available. */
 	.lc-add-addable-layer.lc-add-addable-layer-added,
-	.lc-add-addable-layer.lc-add-addable-layer-added:disabled {
-		opacity: 1;
-		background: #146c43;
-		border-color: #146c43;
-		animation: lc-added-pop 0.3s ease-out;
+	.lc-add-addable-layer.lc-add-addable-layer-added:hover,
+	.lc-add-addable-layer.lc-add-addable-layer-added:focus {
+		color: #fff;
+		background: #24537a;
+		border-color: #24537a;
 	}
+	/* Animate the check briefly without hiding the persistent Added label. */
 	.lc-added-check {
 		display: inline-block;
 		font-weight: bold;
 		animation: lc-added-check 0.4s ease-out;
-	}
-	@keyframes lc-added-pop {
-		0% { transform: scale(1); }
-		50% { transform: scale(1.12); }
-		100% { transform: scale(1); }
 	}
 	@keyframes lc-added-check {
 		0% { transform: scale(0) rotate(-45deg); opacity: 0; }
@@ -330,13 +496,12 @@
 	}
 	.lc-toggle-addable-layer {
 		display: block;
-		position: relative;
 		border: 0;
 		padding: 0 0 0 16px;
 		background: transparent;
 		color: #23466b;
 		font: inherit;
-		font-weight: bold;
+		font-weight: 500;
 		text-align: left;
 		cursor: pointer;
 	}
@@ -344,17 +509,17 @@
 		content: '';
 		position: absolute;
 		left: 3px;
-		top: 0.45em;
+		/* Center the arrow against the full title and source block. */
+		top: 50%;
 		width: 6px;
 		height: 6px;
 		border-style: solid;
 		border-color: #23466b;
 		border-width: 2px 2px 0 0;
-		transform: rotate(45deg);
+		transform: translateY(-50%) rotate(45deg);
 	}
 	.lc-toggle-addable-layer[aria-expanded="true"]::before {
-		top: 0.3em;
-		transform: rotate(135deg);
+		transform: translateY(-50%) rotate(135deg);
 	}
 	.lc-addable-layer-text > small,
 	.lc-addable-layer-text > .lc-addable-description {
@@ -425,10 +590,15 @@
 	.lc-addable-section:not([open]) > .lc-addable-layer-options-content {
 		display: none;
 	}
-	#lc-layer-style-options {
+	#lc-layer-style-options,
+	.lc-overlay-style-options {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
 		gap: 8px;
+	}
+	.lc-overlay-style-options {
+		max-height: 300px;
+		overflow-y: auto;
 	}
 	.lc-style-option {
 		border: 1px solid #d6e1ec;
@@ -473,9 +643,6 @@
 		vertical-align: top;
 		font-weight: bold;
 	}
-	.lc-overlay-menu-btn {
-		padding: 0.1rem 0.4rem;
-	}
 </style>
 
 <fieldset class="border p-2 layer-switcher lc-fs-overlays" style="display:none;">
@@ -494,6 +661,13 @@
 <!-- Add additional layers (hidden by default) -->
 <fieldset class="border p-2 layer-switcher lc-fs-layer-adder" style="display:none;">
 	<legend class="w-auto">Add layers</legend>
+	<!-- Bootstrap tabs provide keyboard navigation and preserve each panel's state. -->
+	<div class="nav lc-adder-tabs" role="tablist" aria-label="Add layers">
+		<button id="lc-browse-layers-tab" class="nav-link active" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#lc-browse-layers-panel" aria-controls="lc-browse-layers-panel" aria-selected="true"><span class="oi oi-layers me-1" aria-hidden="true"></span>Browse Layers</button>
+		<button id="lc-service-url-tab" class="nav-link" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#lc-service-url-panel" aria-controls="lc-service-url-panel" aria-selected="false" tabindex="-1"><span class="oi oi-link-intact me-1" aria-hidden="true"></span>Load service via URL</button>
+	</div>
+	<div class="tab-content">
+	<div id="lc-browse-layers-panel" class="tab-pane active" role="tabpanel" aria-labelledby="lc-browse-layers-tab" tabindex="0">
 	<div class="input-group input-group-sm mb-2">
 		<input id="lc-filter-input" type="search" class="form-control" placeholder="Search layers or groups..." aria-label="Search layers or groups" readonly>
 		<button id="lc-clear-filter-btn" class="btn btn-secondary" type="button" title="Clear"><span class="oi oi-x"></span></button>
@@ -527,6 +701,25 @@
 			</details>
 		</div>
 	</div>
+	</div>
+	<div id="lc-service-url-panel" class="tab-pane" role="tabpanel" aria-labelledby="lc-service-url-tab" tabindex="0">
+	<form id="lc-service-form" class="mb-2">
+		<label for="lc-service-url" class="form-label small">Service or catalogue URL</label>
+		<input id="lc-service-url" type="url" class="form-control form-control-sm mb-2" placeholder="https://example.com/geoserver/ows" required aria-describedby="lc-service-status">
+		<label for="lc-service-type" class="form-label small">Service type</label>
+		<select id="lc-service-type" class="form-select form-select-sm mb-2">
+			<option value="WMS">WMS (map images)</option>
+			<option value="WFS">WFS (features)</option>
+			<option value="ArcGIS">ArcGIS REST (features)</option>
+			<option value="ArcGISOnline">ArcGIS Online catalogue</option>
+		</select>
+		<button id="lc-connect-service-btn" type="submit" class="btn btn-sm btn-primary">Load service layers</button>
+		<div id="lc-service-status" class="small mt-2" role="status" aria-live="polite"></div>
+	</form>
+	<div id="lc-url-layer-results-status" class="small text-muted mb-2" role="status" aria-live="polite"></div>
+	<div id="lc-url-matching-layers" aria-label="Service layers"></div>
+	</div>
+	</div>
 </fieldset>
 
 <!-- Hidden template for base layer control -->
@@ -545,19 +738,26 @@
 
 <!-- Hidden template for overlay layer control -->
 <div class="form-check lc-overlay-control lc-overlay-template" style="display:none;">
+	<button type="button" class="lc-overlay-legend-btn" title="Toggle Legend" aria-label="Toggle legend" aria-expanded="false"></button>
 	<input type="checkbox" class="form-check-input lc-overlay-chkbox">
 	<label class="form-check-label"></label>
 	<div class="lc-layer-toolbox">
 		<span class="oi oi-bug lc-overlay-error-btn" title="Layer has errors! Click to refresh" style="display:none;"></span>
 		<span class="oi oi-cog lc-overlay-working" title="Loading" style="display:none;"></span>
-		<span class="oi oi-pencil lc-modify-overlay-btn" title="Modify Layer Properties"></span>
-		<span class="oi oi-list lc-overlay-legend-btn" title="Toggle Legend"></span>
-		<span class="oi oi-ellipses lc-overlay-more-btn" title="More..." data-bs-toggle="dropdown"></span>
+		<button class="lc-overlay-more-btn" type="button" title="Layer actions" aria-label="Layer actions" aria-expanded="false" data-bs-toggle="dropdown"><span class="oi oi-ellipses" aria-hidden="true"></span></button>
 		<div class="dropdown-menu dropdown-menu-end">
-			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-remove-menu-btn" type="button" style="display:none;"><span class="oi oi-x lc-menu-icon"></span>Remove</button>
-			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-refresh-menu-btn" type="button"><span class="oi oi-loop-circular lc-menu-icon"></span>Refresh</button>
-			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-metadata-menu-btn" type="button"><span class="oi oi-info lc-menu-icon"></span>View MetaData</button>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-zoom-menu-btn" type="button"><span class="oi oi-magnifying-glass lc-menu-icon"></span>Zoom to Layer</button>
+			<div class="dropdown-divider"></div>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-styling-menu-btn" type="button"><span class="oi oi-cog lc-menu-icon"></span>Layer Styling</button>
+			<button class="dropdown-item lc-overlay-menu-btn lc-modify-overlay-btn" type="button"><svg class="lc-menu-icon" width="20" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 2h14L10 8v5l-4 2V8z"></path></svg>Layer Filter</button>
+			<div class="dropdown-divider"></div>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-attributes-menu-btn" type="button" style="display:none;"><span class="oi oi-list-rich lc-menu-icon"></span>View Attributes</button>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-metadata-menu-btn" type="button"><span class="oi oi-info lc-menu-icon"></span>View Metadata</button>
 			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-download-menu-btn" type="button" style="display:none;"><span class="oi oi-data-transfer-download lc-menu-icon"></span>Download</button>
+			<div class="dropdown-divider"></div>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-refresh-menu-btn" type="button"><span class="oi oi-loop-circular lc-menu-icon"></span>Refresh</button>
+			<div class="dropdown-divider lc-overlay-remove-menu-divider" style="display:none;"></div>
+			<button class="dropdown-item lc-overlay-menu-btn lc-overlay-remove-menu-btn" type="button" style="display:none;"><span class="oi oi-trash lc-menu-icon"></span>Remove Layer</button>
 		</div>
 	</div>	
 	<div class="lc-legend" style="display:none;"><img/></div>

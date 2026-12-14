@@ -131,7 +131,7 @@ class FloatingLegend {
 		 * and Print plugins: an explicit "legendImageUrl" property, then a WMS
 		 * GetLegendGraphic request that includes the layer's currently active
 		 * STYLES parameter (so styles picked in the layer adder or changed in the
-		 * layer properties dialog are reflected), then the "wmsLegend" fallback.
+		 * Layer Styling window are reflected), then the "wmsLegend" fallback.
 		 */
 		function resolveLegendUrl(layer) {
 			if (layer.get("legendImageUrl")) return layer.get("legendImageUrl");
@@ -180,106 +180,6 @@ class FloatingLegend {
 		}
 
 		/**
-		 * Function: makeSampleGeometry
-		 * @param (string) geometryType ("Point", "LineString" or "Polygon")
-		 * @param (number) size of the swatch canvas in pixels
-		 * @returns (object) an ol.geom geometry positioned within the swatch
-		 */
-		function makeSampleGeometry(geometryType, size) {
-			const inset = 3;
-			if (geometryType == "Point") return new ol.geom.Point([size / 2, size / 2]);
-			if (geometryType == "LineString") return new ol.geom.LineString([[inset, size - inset], [size - inset, inset]]);
-			return new ol.geom.Polygon([[
-				[inset, inset],
-				[size - inset, inset],
-				[size - inset, size - inset],
-				[inset, size - inset],
-				[inset, inset]
-			]]);
-		}
-
-		/**
-		 * Function: renderSwatchSymbol
-		 * @param (object) layer
-		 * @param (string) geometryType ("Point", "LineString" or "Polygon")
-		 * @returns (object|null) a DOM element depicting the layer's style for that geometry
-		 * Renders a small swatch using the layer's *current* style (via its style
-		 * function), so changes made in the layer properties styler show up here.
-		 */
-		function renderSwatchSymbol(layer, geometryType) {
-			const size = 18;
-			try {
-				const styleFunction = layer.getStyleFunction();
-				if (!styleFunction) return null;
-				const feature = new ol.Feature(makeSampleGeometry(geometryType, size));
-				let styles = styleFunction(feature, app.map.getView().getResolution());
-				if (!styles) return null;
-				if (!Array.isArray(styles)) styles = [styles];
-
-				// Icon-based point styles: show the icon image directly (handles async image loading)
-				if (geometryType == "Point") {
-					for (const style of styles) {
-						const imageStyle = (style && style.getImage) ? style.getImage() : null;
-						if (imageStyle instanceof ol.style.Icon && imageStyle.getSrc()) {
-							const iconElement = new Image(14, 14);
-							iconElement.className = "fl-legend-swatch";
-							iconElement.src = imageStyle.getSrc();
-							return iconElement;
-						}
-					}
-				}
-
-				// Everything else renders synchronously onto a small canvas
-				const canvas = document.createElement("canvas");
-				canvas.className = "fl-legend-swatch";
-				const vectorContext = ol.render.toContext(canvas.getContext("2d"), { size: [size, size], pixelRatio: 1 });
-				let drewSomething = false;
-				styles.forEach(function(style) {
-					if (!style) return;
-					if (geometryType == "Point" && !style.getImage()) return;
-					vectorContext.setStyle(style);
-					vectorContext.drawGeometry(feature.getGeometry());
-					drewSomething = true;
-				});
-				return drewSomething ? canvas : null;
-			} catch (error) {
-				return null;
-			}
-		}
-
-		/**
-		 * Function: createVectorLegendRows
-		 * @param (object) layer
-		 * @returns (array|null) swatch row elements for each geometry type in the layer
-		 */
-		function createVectorLegendRows(layer) {
-			const source = getRawSource(layer);
-			if (!source || typeof source.getFeatures !== "function") return null;
-
-			// Determine which geometry types are present in the layer
-			const geometryTypes = [];
-			source.getFeatures().forEach(function(feature) {
-				const geometry = feature.getGeometry();
-				if (!geometry) return;
-				const type = geometry.getType().replace("Multi", "");
-				if (["Point", "LineString", "Polygon"].indexOf(type) >= 0 && geometryTypes.indexOf(type) < 0) {
-					geometryTypes.push(type);
-				}
-			});
-
-			const rows = [];
-			geometryTypes.forEach(function(geometryType) {
-				const symbolElement = renderSwatchSymbol(layer, geometryType);
-				if (!symbolElement) return;
-				const rowElement = document.createElement("div");
-				rowElement.className = "fl-legend-swatch-row";
-				rowElement.appendChild(symbolElement);
-				rows.push(rowElement);
-			});
-			return rows.length > 0 ? rows : null;
-		}
-
-		/**
 		 * Function: appendLegendContent
 		 * @param (array) visibleLayers
 		 * @returns (promise) resolves when all legend entries have loaded (or failed)
@@ -325,15 +225,22 @@ class FloatingLegend {
 				});
 				$("#fl-legend-body").append(containerElement);
 
-				// Vector layers: render swatches straight from the layer's current style
+				// Share labels, feature styles, and cluster representatives with LayerController.
 				if (getRawSource(layer) instanceof ol.source.Vector && !layer.get("legendImageUrl") && !layer.get("wmsLegend")) {
-					const vectorRows = createVectorLegendRows(layer);
-					if (vectorRows) {
-						vectorRows.forEach(function(rowElement) {
-							symbolsElement.appendChild(rowElement);
+					const available = renderMapVectorLegend(layer, $(symbolsElement), function() {
+						if (!containerElement.isConnected) return;
+						const heading = containerElement.previousElementSibling;
+						containerElement.remove();
+						if (heading && heading.classList.contains("fl-legend-group") &&
+							(!heading.nextElementSibling || !heading.nextElementSibling.matches("details"))) heading.remove();
+						if (!$("#fl-legend-body").children().length) displayError();
+					});
+					if (available) {
+						symbolsElement.querySelectorAll(":scope > div").forEach(function(row) {
+							row.classList.add("fl-legend-swatch-row");
+							row.querySelector("canvas").classList.add("fl-legend-swatch");
 						});
 					} else {
-						// Nothing loaded in the source (yet); a refresh fires once features arrive
 						containerElement.remove();
 					}
 					return;
@@ -408,7 +315,9 @@ class FloatingLegend {
 				if (source instanceof ol.source.Vector) {
 					// Vector styles are mutated in place; revisions change when the
 					// styler commits (layer.changed()) or features load
-					parts.push(layer.getRevision(), source.getRevision());
+					const legendStyle = layer.get("legendStyle");
+					parts.push(layer.getRevision(), source.getRevision(), app.map.getView().getResolution(),
+						legendStyle ? ol.util.getUid(legendStyle) : "");
 				}
 				return parts.join("|");
 			}).join("~");
