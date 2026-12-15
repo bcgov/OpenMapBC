@@ -15,8 +15,8 @@ CONFIG_SECRET="openmapbc-web-conf"
 CACHE_PVC="${APP}-cache"
 CACHE_PVC_SIZE="5Gi"
 CACHE_MOUNT_PATH="/var/cache/ombc"
-MIN_REPLICAS=2
-MAX_REPLICAS=2
+MIN_REPLICAS=1
+MAX_REPLICAS=1
 CPU_TARGET=75
 
 # --------------------------------------------------
