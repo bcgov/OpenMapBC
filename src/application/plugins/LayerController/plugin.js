@@ -1111,6 +1111,9 @@ class LayerController {
 		// Bail if preventRefresh is on
 		if (subjectLayer.get("preventRefresh")) return;
 
+		// Reset the error count for the layer
+		subjectLayer.set("errorCount", 0);
+
 		// Refresh the layer
 		if (subjectLayer.getSource() instanceof ol.source.Cluster) {
 			subjectLayer.getSource().getSource().refresh();
@@ -3514,7 +3517,6 @@ class LayerController {
 				state = "LOADING";
 			}
 		}
-
 
 		// Set status accordingly based on state
 		switch (state) {
