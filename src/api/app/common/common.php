@@ -45,6 +45,30 @@ function logError($message) {
 }
 
 /**
+ * Open a stable directory lock for coordinating cache access and cleanup.
+ * @param (string) $directory
+ * @return (resource|boolean) lock handle or false
+ */
+function openCacheDirectoryLock($directory) {
+	$path = rtrim($directory, "/\\") . DIRECTORY_SEPARATOR . ".lock";
+	if (is_link($path)) {
+		logWarn("Cache directory lock is a symbolic link: " . $path);
+		return false;
+	}
+	$handle = @fopen($path, "c+b");
+	if ($handle === false) {
+		logWarn("Could not open cache directory lock: " . $path);
+		return false;
+	}
+	if (!@chmod($path, 0600)) {
+		fclose($handle);
+		logWarn("Could not secure cache directory lock: " . $path);
+		return false;
+	}
+	return $handle;
+}
+
+/**
  * Function: garbageCollector
  * @param (string) $directory
  * @param (integer) $maxCacheAge

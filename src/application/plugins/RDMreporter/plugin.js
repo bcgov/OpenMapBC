@@ -104,7 +104,7 @@ class RDMreporter {
 		function getBSRData(){
 			$.ajax({
 			type: "GET",
-			url: "../ogs-internal/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=big%3ABIG_STRUCTURE_ROAD_V&maxFeatures=10&outputFormat=application%2Fjson",
+			url: "../ogs-internal/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=big%3ABIG_STRUCTURE_ROAD_V&maxFeatures=10&srsName=EPSG%3A4326&outputFormat=application%2Fjson",
 			//url: returnEnvironmentUrl("ogs-internal")+"/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=big%3ABIG_STRUCTURE_ROAD_V&maxFeatures=10&outputFormat=application%2Fjson",
 			//url:"https://dev-motigeo.th.gov.bc.ca/ogs-internal/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=big%3ABIG_STRUCTURE_ROAD_V&maxFeatures=10000&srsName=EPSG:4326&outputFormat=application%2Fjson",
 			timeout: 7500,

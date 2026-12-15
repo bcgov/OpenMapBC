@@ -131,8 +131,8 @@ class configurationResource {
 	/**
 	 * Function: openCache
 	 * @param () none
-	 * @return (resource|boolean) locked cache file handle or false
-	 * Function to open and lock the cache file for the requested resource
+	 * @return (resource|boolean) locked resource lock handle or false
+	 * Function to open and lock the cache for the requested resource
 	 */
 	private function openCache() {
 		if (is_link(dirname($this->cacheDir))) {
@@ -196,21 +196,27 @@ class configurationResource {
 			return false;
 		}
 
-		// Open the cache file for reading and writing, creating it if it doesn't exist
-		$handle = @fopen($file, "c+b");
+		// Use a separate lock file so replacing the cache file does not replace the lock
+		$resourceLockPath = $file . ".lock";
+		if (is_link($resourceLockPath)) {
+			logWarn("Resource cache lock is a symbolic link");
+			$this->closeCacheDirectory(false);
+			return false;
+		}
+		$handle = @fopen($resourceLockPath, "c+b");
 		if ($handle === false) {
-			logWarn("Could not open resource cache file");
+			logWarn("Could not open resource cache lock");
 			$this->closeCacheDirectory(false);
 			return false;
 		}
 
-		// Ensure the cache file has appropriate permissions and acquire an exclusive lock
-		if (!@chmod($file, 0600) || !flock($handle, LOCK_EX)) {
+		if (!@chmod($resourceLockPath, 0600) || !flock($handle, LOCK_EX)) {
 			fclose($handle);
-			logWarn("Could not secure or lock resource cache file");
+			logWarn("Could not secure or lock resource cache lock");
 			$this->closeCacheDirectory(false);
 			return false;
 		}
+		if (!@touch($resourceLockPath)) logWarn("Could not update resource cache lock last-used time");
 
 		// Store the cache file path for later use and return the file handle
 		$this->cacheFilePath = $file;
@@ -227,7 +233,7 @@ class configurationResource {
 		if (!is_resource($this->cacheDirLock)) return;
 		flock($this->cacheDirLock, LOCK_UN);
 		if ($collect && mt_rand(1, 100) === 1) {
-			garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/\A[a-f0-9]{64}\z/', $this->cacheDirLock);
+			garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/\A[a-f0-9]{64}(?:\.lock)?\z/', $this->cacheDirLock);
 		}
 		fclose($this->cacheDirLock);
 		$this->cacheDirLock = null;
@@ -235,57 +241,64 @@ class configurationResource {
 
 	/**
 	 * Function: readCache
-	 * @param (resource) $handle
 	 * @param (array) $record
 	 * @return (string|boolean) cached content or false
 	 * Function to read cached content matching the active resource version
 	 */
-	private function readCache($handle, $record) {
-		// Get the size of the cache file
-		$size = fstat($handle);
-		if ($size === false) {
-			logWarn("Could not inspect resource cache file");
+	private function readCache($record) {
+		if (!file_exists($this->cacheFilePath)) return false;
+		$handle = @fopen($this->cacheFilePath, "rb");
+		if ($handle === false) {
+			logWarn("Could not open resource cache file");
 			return false;
 		}
-		if ($size["size"] === 0) return false;
-		if ($size["size"] > $this->cacheMaxBytes + 1024) {
-			logWarn("Resource cache file exceeds the size limit");
-			return false;
-		}
+		try {
+			// Get the size of the cache file
+			$size = fstat($handle);
+			if ($size === false) {
+				logWarn("Could not inspect resource cache file");
+				return false;
+			}
+			if ($size["size"] === 0) return false;
+			if ($size["size"] > $this->cacheMaxBytes + 1024) {
+				logWarn("Resource cache file exceeds the size limit");
+				return false;
+			}
 
-		// Read and validate the cache file header containing metadata
-		$header = fgets($handle, 1024);
-		$metadata = $header === false ? null : json_decode($header, true);
-		if (!is_array($metadata) || !isset($metadata["id"], $metadata["version"], $metadata["length"], $metadata["hash"]) ||
-			!is_string($metadata["id"]) || !is_string($metadata["version"]) ||
-			!is_int($metadata["length"]) || !is_string($metadata["hash"])) {
-			logWarn("Invalid resource cache metadata");
-			return false;
-		}
-		if ((string)$metadata["id"] !== (string)$record["RESOURCE_ID"] ||
-			(string)$metadata["version"] !== (string)$record["VERSION"]) return false;
+			// Read and validate the cache file header containing metadata
+			$header = fgets($handle, 1024);
+			$metadata = $header === false ? null : json_decode($header, true);
+			if (!is_array($metadata) || !isset($metadata["id"], $metadata["version"], $metadata["length"], $metadata["hash"]) ||
+				!is_string($metadata["id"]) || !is_string($metadata["version"]) ||
+				!is_int($metadata["length"]) || !is_string($metadata["hash"])) {
+				logWarn("Invalid resource cache metadata");
+				return false;
+			}
+			if ((string)$metadata["id"] !== (string)$record["RESOURCE_ID"] ||
+				(string)$metadata["version"] !== (string)$record["VERSION"]) return false;
 		
-		// If the metadata does not match the requested resource, return false
-		$content = stream_get_contents($handle);
-		if ($content === false || strlen($content) !== $metadata["length"] || hash("sha256", $content) !== $metadata["hash"]) {
-			logWarn("Invalid resource cache content");
-			return false;
-		}
+			$content = stream_get_contents($handle);
+			if ($content === false || strlen($content) !== $metadata["length"] || hash("sha256", $content) !== $metadata["hash"]) {
+				logWarn("Invalid resource cache content");
+				return false;
+			}
 
-		// Update the last-used time of the cache file to indicate recent access 
-		if (!@touch($this->cacheFilePath)) logWarn("Could not update resource cache last-used time");
-		return $content;
+			// Update the last-used time of the cache file to indicate recent access
+			if (!@touch($this->cacheFilePath)) logWarn("Could not update resource cache last-used time");
+			return $content;
+		} finally {
+			fclose($handle);
+		}
 	}
 
 	/**
 	 * Function: writeCache
-	 * @param (resource) $handle
 	 * @param (array) $record
 	 * @param (string) $content
 	 * @return () nothing
 	 * Function to cache resource content with its version and integrity metadata
 	 */
-	private function writeCache($handle, $record, $content) {
+	private function writeCache($record, $content) {
 		if (strlen($content) > $this->cacheMaxBytes) return;
 		$header = json_encode(array(
 			"id" => (string)$record["RESOURCE_ID"],
@@ -293,11 +306,35 @@ class configurationResource {
 			"length" => strlen($content),
 			"hash" => hash("sha256", $content)
 		)) . "\n";
-		if (!rewind($handle) || !ftruncate($handle, 0) ||
-			fwrite($handle, $header) !== strlen($header) ||
-			($content !== "" && fwrite($handle, $content) !== strlen($content)) || !fflush($handle)) {
-			logWarn("Could not write resource cache file");
+
+		$directory = realpath(dirname($this->cacheFilePath));
+		if ($directory === false || !is_writable($directory)) {
+			logWarn("Resource cache directory is not writable: " . dirname($this->cacheFilePath));
+			return;
 		}
+
+		$tempFileName = @tempnam($directory, "resource_");
+		if ($tempFileName === false) {
+			logWarn("Could not create temporary resource cache file in: " . $directory);
+			return;
+		}
+
+		if (realpath(dirname($tempFileName)) !== $directory) {
+			$error = "Temporary resource cache file was created outside the cache directory";
+		} elseif (!@chmod($tempFileName, 0600)) {
+			$error = "Could not secure temporary resource cache file";
+		} elseif (@file_put_contents($tempFileName, $header) !== strlen($header)) {
+			$error = "Could not write temporary resource cache metadata";
+		} elseif (@file_put_contents($tempFileName, $content, FILE_APPEND) !== strlen($content)) {
+			$error = "Could not write temporary resource cache content";
+		} elseif (!@rename($tempFileName, $this->cacheFilePath)) {
+			$error = "Could not replace resource cache file";
+		} else {
+			return;
+		}
+
+		if (!@unlink($tempFileName)) logWarn("Could not remove temporary resource cache file: " . $tempFileName);
+		logWarn($error . ": " . $this->cacheFilePath);
 	}
 
 	/**
@@ -358,19 +395,21 @@ class configurationResource {
 
 		// Attempt to read the resource from the cache
 		$handle = $this->openCache();
-		$content = $handle === false ? false : $this->readCache($handle, $record);
+		$content = $handle === false ? false : $this->readCache($record);
 		$this->resource->contentSource = $content === false ? "Database" : "Database (cached)";
 		
 		// If the resource is not found in the cache, read it from the database
 		if ($content === false) {
-			// Query the database for the latest active version of the resource
+			// Query the database for the selected resource content
 			$sql = "
-				SELECT TOP 1 RESOURCE_ID, VERSION, DATA
+				SELECT 
+					RESOURCE_ID, 
+					VERSION, 
+					DATA
 				FROM RESOURCE
-				WHERE APP_REALM = ? AND CONFIG_NAME = ? AND PATH = ? AND IS_ACTIVE = 1
-				ORDER BY VERSION DESC, RESOURCE_ID DESC
+				WHERE RESOURCE_ID = ?
 			";
-			$result = $this->dbRO->query($sql, array($this->appRealm, $this->appName, $this->resourcePath));
+			$result = $this->dbRO->query($sql, array($record["RESOURCE_ID"]));
 			$record = sqlsrv_fetch_array($result, SQLSRV_FETCH_ASSOC);
 			sqlsrv_free_stmt($result);
 			
@@ -385,7 +424,7 @@ class configurationResource {
 			$content = self::decodeBinaryContent((string)$content, $this->resourcePath);
 
 			// Write the resource content to the cache if a valid cache handle exists
-			if ($handle !== false) $this->writeCache($handle, $record, $content);
+			if ($handle !== false) $this->writeCache($record, $content);
 		}
 
 		// Release the cache handle if it was opened

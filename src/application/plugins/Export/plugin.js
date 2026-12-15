@@ -220,6 +220,7 @@ class Export {
 		this.fieldPrefix = options.fieldPrefix || "print";
 		this.isActive = options.isActive || (() => this.tabNav.hasClass("active"));
 		this.renderToScale = options.renderToScale === true;
+		this.mapbookAreas = [];
 		this.layouts = {
 			"letter-landscape": [279.4, 215.9], "letter-portrait": [215.9, 279.4],
 			"a4-landscape": [297, 210], "a4-portrait": [210, 297], "legal-landscape": [355.6, 215.9]
@@ -254,6 +255,13 @@ class Export {
 		this.field("title").val(this.pcfg.title || app.config.title.desktop);
 		this.field("datum").val(this.pcfg.datum || "");
 		this.field("keymap").prop("disabled", !this.pcfg.keyMapImageUrl);
+		// Output format controls whether saved areas or the current map become the print pages.
+		this.field("format").find('option[value="mapbook"]').prop("disabled", !this.renderToScale);
+		this.field("format").on("change", () => {
+			this.field("mapbook-group").toggle(this.mapbookEnabled());
+			this.field("submit").text(this.mapbookEnabled() ? "Generate Mapbook" : "Generate Print");
+		});
+		this.field("add-area").on("click", () => this.addMapbookArea());
 		if (this.renderToScale) {
 			this.field("location").on("click", () => this.chooseLocation());
 			this.field("dpi").prop("disabled", false).html(
@@ -270,9 +278,15 @@ class Export {
 		content.find("form").on("submit", event => { event.preventDefault(); this.print(); });
 		content.find("select").on("change", event => this.updatePreview(event.target === this.field("scale")[0]));
 		this.field("custom-scale").on("input", () => this.updatePreview(true));
-		this.field("cancel").on("click", () => { this.previewBorder.style.display = "none"; });
+		this.field("cancel").on("click", () => {
+			this.previewBorder.style.display = "none";
+			this.previewLayer.setVisible(false);
+		});
 		nav.on("shown.bs.tab", () => this.updatePreview());
-		nav.on("hidden.bs.tab", () => { this.previewBorder.style.display = "none"; });
+		nav.on("hidden.bs.tab", () => {
+			this.previewBorder.style.display = "none";
+			this.previewLayer.setVisible(false);
+		});
 		app.map.on("moveend", () => this.updatePreview());
 		app.map.on("change:size", () => this.updatePreview());
 		if (this.renderToScale) {
@@ -296,6 +310,70 @@ class Export {
 	}
 
 	field(id) { return this.tabContent.find("#" + this.fieldPrefix + "-" + id); }
+
+	mapbookEnabled() { return this.renderToScale && this.field("format").val() === "mapbook"; }
+
+	addMapbookArea() {
+		try {
+			const view = app.map.getView();
+			if (view.getAnimating() || view.getInteracting()) throw new Error("Wait for map navigation to finish before adding a page.");
+			const s = this.settings();
+			// Store geographic choices, not viewport pixels or mutable form settings.
+			this.mapbookAreas.push({ center: s.center.slice(), rotation: s.rotation, scale: s.scale,
+				resolution: s.resolution });
+			this.renderMapbookAreas();
+			this.updatePreview();
+			this.field("status").removeClass("text-danger").text("Page " + this.mapbookAreas.length + " added.");
+		} catch (error) { this.reportError(error); }
+	}
+
+	renderMapbookAreas() {
+		const list = this.field("areas").empty();
+		this.mapbookAreas.forEach((area, index) => {
+			const item = $("<li>").addClass("mb-2").appendTo(list);
+			$("<span>").text("Page " + (index + 1) + " - 1 : " + Math.round(area.scale).toLocaleString() + " ").appendTo(item);
+			$("<button>").attr({ type: "button", "aria-label": "Show page " + (index + 1) })
+				.addClass("btn btn-outline-primary btn-sm me-1").text("Show").appendTo(item).on("click", () => {
+					const view = app.map.getView();
+					view.setCenter(area.center.slice());
+					view.setRotation(area.rotation);
+					view.setResolution(area.resolution);
+					this.selectedLocation = { center: area.center.slice(), rotation: area.rotation, resolution: view.getResolution() };
+					this.field("scale").val("custom");
+					this.field("custom-scale").val(area.scale);
+					if (isMobile()) this.chooseLocation();
+					else this.updatePreview(true);
+				});
+			$("<button>").attr({ type: "button", "aria-label": "Remove page " + (index + 1) })
+				.addClass("btn btn-outline-danger btn-sm").text("Remove").appendTo(item).on("click", () => {
+					this.mapbookAreas.splice(index, 1);
+					this.renderMapbookAreas();
+					this.updatePreview();
+					this.field("status").removeClass("text-danger").text("Page removed. " + this.mapbookAreas.length + " page(s) remaining.");
+				});
+		});
+	}
+
+	updateMapbookPreview() {
+		this.previewSource.clear();
+		this.previewLayer.setVisible(this.isActive() && this.mapbookEnabled());
+		if (!this.mapbookEnabled()) return;
+		this.mapbookAreas.forEach((area, index) => {
+			const s = this.settings(area);
+			const halfWidth = s.mapWidth * 96 / 25.4 * s.resolution / 2;
+			const halfHeight = s.mapHeight * 96 / 25.4 * s.resolution / 2;
+			const geometry = ol.geom.Polygon.fromExtent([s.center[0] - halfWidth, s.center[1] - halfHeight,
+				s.center[0] + halfWidth, s.center[1] + halfHeight]);
+			geometry.rotate(s.rotation, s.center);
+			const feature = new ol.Feature(geometry);
+			feature.setStyle(new ol.style.Style({
+				stroke: new ol.style.Stroke({ color: "#1769aa", width: 2, lineDash: [8, 6] }),
+				text: new ol.style.Text({ text: String(index + 1), font: "bold 16px Arial",
+					fill: new ol.style.Fill({ color: "#1769aa" }), stroke: new ol.style.Stroke({ color: "#fff", width: 4 }) })
+			}));
+			this.previewSource.addFeature(feature);
+		});
+	}
 
 	chooseLocation() {
 		if (this.choosingLocation) return;
@@ -432,26 +510,28 @@ class Export {
 		throw new Error("The print outline cannot fit around the map controls.");
 	}
 
-	settings() {
+	settings(area) {
 		const page = this.layouts[this.field("layout").val()];
 		if (!page) throw new Error("Invalid print layout.");
 		const view = app.map.getView();
+		const center = area ? area.center : view.getCenter();
+		const viewResolution = area ? area.resolution : view.getResolution();
 		let size = app.map.getSize();
 		let previewSize = size;
 		if (!size || size[0] <= 0 || size[1] <= 0) {
 			const chosen = this.selectedLocation;
 			const center = view.getCenter();
-			if (!this.renderToScale || !chosen || !center || center[0] !== chosen.center[0] || center[1] !== chosen.center[1] ||
-				view.getResolution() !== chosen.resolution || view.getRotation() !== chosen.rotation) {
+			if (!area && (!this.renderToScale || !chosen || !center || center[0] !== chosen.center[0] || center[1] !== chosen.center[1] ||
+				view.getResolution() !== chosen.resolution || view.getRotation() !== chosen.rotation)) {
 				throw new Error(this.renderToScale ? "Choose a print location on the map before generating the print." :
 					"The map must be visible before printing.");
 			}
 			// Scale rendering uses its own map; viewport dimensions are only needed for the on-screen outline.
 			size = [0, 0];
-			previewSize = this.locationViewport.size;
+			previewSize = this.locationViewport ? this.locationViewport.size : [0, 0];
 		}
 		const projection = view.getProjection();
-		const meters = ol.proj.getPointResolution(projection, view.getResolution(), view.getCenter(), "m");
+		const meters = ol.proj.getPointResolution(projection, viewResolution, center, "m");
 		const mapWidth = page[0] - 65.6;
 		const mapHeight = page[1] - 13.6;
 		const aspect = mapWidth / mapHeight;
@@ -462,16 +542,16 @@ class Export {
 			width: cropWidth, height: cropHeight };
 		let scale = meters * cropWidth / (mapWidth / 1000);
 		let dpi;
-		let resolution = view.getResolution();
+		let resolution = viewResolution;
 		if (this.renderToScale) {
 			dpi = Number(this.field("dpi").val());
 			if (![96, 150, 300].includes(dpi)) throw new Error("Select 96, 150 or 300 DPI.");
 			const selectedScale = this.field("scale").val();
 			// A browser CSS pixel is 1/96 inch; use local ground resolution, not raw projection units.
-			scale = selectedScale === "current" ? meters * 96 / .0254 :
+			scale = area ? area.scale : selectedScale === "current" ? meters * 96 / .0254 :
 				Number(selectedScale === "custom" ? this.field("custom-scale").val() : selectedScale);
 			if (!Number.isFinite(scale) || scale < 1) throw new Error("Enter a map scale denominator of at least 1 (for example, 50000 for 1 : 50,000).");
-			const metersPerUnit = ol.proj.getPointResolution(projection, 1, view.getCenter(), "m");
+			const metersPerUnit = ol.proj.getPointResolution(projection, 1, center, "m");
 			resolution = scale * .0254 / (96 * metersPerUnit);
 			if (!Number.isFinite(resolution) || resolution <= 0) throw new Error("Could not calculate the print resolution for this map projection.");
 			const width = mapWidth / 1000 * scale / meters;
@@ -486,7 +566,7 @@ class Export {
 			page, scale, dpi, projection, items, mapWidth, mapHeight, crop,
 			width: size[0], height: size[1],
 			previewWidth: previewSize[0], previewHeight: previewSize[1],
-			center: view.getCenter().slice(), rotation: view.getRotation(),
+			center: center.slice(), rotation: area ? area.rotation : view.getRotation(),
 			resolution, grid: this.field("grid").val(),
 			title: this.field("title").val(), datum: this.field("datum").val()
 		};
@@ -498,14 +578,14 @@ class Export {
 		// Switching Export tools must hide the outline even while a print is being prepared.
 		if (!this.isActive() || app.map.getTarget() instanceof HTMLCanvasElement) {
 			this.previewBorder.style.display = "none";
+			this.previewLayer.setVisible(false);
 			return;
 		}
 		if (this.busy) return;
 		if (this.renderToScale) this.field("custom-scale-group").toggle(this.field("scale").val() === "custom");
 		try {
+			this.updateMapbookPreview();
 			let s = this.settings();
-			this.previewSource.clear();
-			this.previewLayer.setVisible(false);
 			if (this.renderToScale && s.previewWidth > 0 && s.previewHeight > 0) {
 				const controls = s.width > 0 && s.height > 0 ? this.previewControls() : this.locationViewport.controls;
 				s = this.fitPreview(s, controls, fitZoom);
@@ -841,20 +921,25 @@ class Export {
 		resize(low);
 	}
 
-	async buildPage(popup, s, capture) {
+	async buildPage(popup, s, capture, pageNumber = 1, pageCount = 1) {
 		const doc = popup.document;
-		doc.title = s.title || "Print Map";
-		const css = this.element(doc, "link", "", undefined, doc.head);
-		css.rel = "stylesheet";
-		await this.loadResource(css, "application/plugins/Export/print.css", "href", "print stylesheet");
-		this.element(doc, "style", "", "@page { size: " + s.page[0] + "mm " + s.page[1] + "mm; margin: 0; }", doc.head);
-		doc.body.replaceChildren();
-		const toolbar = this.element(doc, "div", "print-toolbar", undefined, doc.body);
-		this.element(doc, "p", "", "Use matching paper size/orientation, 100% scale, no margins and no browser headers/footers. Choose Save as PDF for PDF output.", toolbar);
-		const button = this.element(doc, "button", "", "Print / Save as PDF", toolbar);
-		button.disabled = true;
-		button.onclick = () => popup.print();
-		this.element(doc, "button", "", "Close", toolbar).onclick = () => popup.close();
+		// Initialize one document and toolbar; append each fully rendered page in order.
+		if (pageNumber === 1) {
+			doc.title = s.title || "Print Map";
+			doc.head.querySelectorAll("link, style").forEach(element => element.remove());
+			const css = this.element(doc, "link", "", undefined, doc.head);
+			css.rel = "stylesheet";
+			await this.loadResource(css, "application/plugins/Export/print.css", "href", "print stylesheet");
+			this.element(doc, "style", "", "@page { size: " + s.page[0] + "mm " + s.page[1] + "mm; margin: 0; }", doc.head);
+			doc.body.replaceChildren();
+			const toolbar = this.element(doc, "div", "print-toolbar", undefined, doc.body);
+			this.element(doc, "p", "", "Use matching paper size/orientation, 100% scale, no margins and no browser headers/footers. Choose Save as PDF for PDF output.", toolbar);
+			const button = this.element(doc, "button", "", "Print / Save as PDF", toolbar);
+			button.disabled = true;
+			button.onclick = () => popup.print();
+			this.element(doc, "button", "", "Close", toolbar).onclick = () => popup.close();
+		}
+		const toolbar = doc.querySelector(".print-toolbar");
 		const page = this.element(doc, "main", "print-page", undefined, doc.body);
 		page.style.width = s.page[0] + "mm";
 		page.style.height = s.page[1] + "mm";
@@ -909,7 +994,8 @@ class Export {
 			this.pcfg.disclaimer || "For reference only. Not for navigation. Verify information with the source data provider.", sidebar);
 		this.element(doc, "section", "print-box print-reference",
 			(s.datum ? "Datum / note: " + s.datum + "\n" : "") + "Projection: " + s.projection.getCode() +
-			"\nPrint created: " + s.createdAt.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }), sidebar);
+			"\nPrint created: " + s.createdAt.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) +
+			"\nPage " + pageNumber + " of " + pageCount, sidebar);
 		if (s.items.keymap) {
 			const box = this.element(doc, "section", "print-box", undefined, sidebar);
 			this.element(doc, "h2", "print-heading", this.pcfg.keyMapTitle || "Key Map", box);
@@ -923,25 +1009,33 @@ class Export {
 		if (legend.scrollHeight > legend.clientHeight + 1 || sidebar.scrollHeight > sidebar.clientHeight + 1) {
 			throw new Error("Title or legend does not fit. Shorten the title, hide overlays, disable the legend or choose a larger layout.");
 		}
-		button.disabled = false;
+		if (pageNumber === pageCount) toolbar.querySelector("button").disabled = false;
 	}
 
 	async print() {
 		if (this.busy) return;
 		let popup;
 		try {
-			const settings = this.settings();
-			settings.createdAt = new Date();
+			const mapbook = this.mapbookEnabled();
+			if (mapbook && !this.mapbookAreas.length) throw new Error("Add at least one print area to the mapbook before exporting.");
+			const createdAt = new Date();
+			// Snapshot all page settings before rendering; later live-map navigation cannot change the book.
+			const pages = (mapbook ? this.mapbookAreas.map(area => this.settings(area)) : [this.settings()])
+				.map(settings => Object.assign(settings, { createdAt }));
 			popup = window.open("", "_blank");
 			if (!popup) throw new Error("Allow popups for this site to open the print preview.");
 			popup.document.body.textContent = "Preparing map...";
 			this.busy = true;
 			this.tabContent.find("input, select, textarea, button").prop("disabled", true);
-			this.field("status").removeClass("text-danger").text("Preparing print map...");
-			const capture = this.renderToScale ? await this.captureAtScale(settings) : await this.captureCurrent(settings);
-			if (popup.closed) throw new Error("Print preview was closed.");
-			await this.buildPage(popup, settings, capture);
-			this.field("status").text("Preview ready. Use Print / Save as PDF in the new window.");
+			for (let index = 0; index < pages.length; index++) {
+				if (popup.closed) throw new Error("Print preview was closed.");
+				this.field("status").removeClass("text-danger").text("Preparing print page " + (index + 1) + " of " + pages.length + "...");
+				const settings = pages[index];
+				const capture = this.renderToScale ? await this.captureAtScale(settings) : await this.captureCurrent(settings);
+				if (popup.closed) throw new Error("Print preview was closed.");
+				await this.buildPage(popup, settings, capture, index + 1, pages.length);
+			}
+			this.field("status").text("Preview ready. " + (mapbook ? pages.length + " page(s). " : "") + "Use Print / Save as PDF in the new window.");
 			popup.focus();
 		} catch (error) {
 			if (popup && !popup.closed) popup.close();

@@ -86,16 +86,41 @@ class proxy {
 			}
 		}
 
-		// Run the garbage collector for old cache files (cache file names are bare SHA-256 hashes)
-		garbageCollector($this->cacheDir, $this->proxyCacheFilesMaxAgeSeconds, '/^[0-9a-f]{64}$/');
+		$directoryLock = openCacheDirectoryLock($this->cacheDir);
+		try {
+			$this->package = false;
+			$cacheAvailable = $directoryLock !== false;
+			if ($cacheAvailable) {
+				garbageCollector($this->cacheDir, $this->proxyCacheFilesMaxAgeSeconds, '/^[0-9a-f]{64}$/', $directoryLock);
+				if (flock($directoryLock, LOCK_SH)) {
+					try {
+						$this->package = $this->getCachedContent($url);
+					} finally {
+						flock($directoryLock, LOCK_UN);
+					}
+				} else {
+					logWarn("Could not lock proxy cache directory for reading");
+					$cacheAvailable = false;
+				}
+			}
 
-		// Get content package from cache if available and not expired
-		$this->package = $this->getCachedContent($url);
-
-		// If cached content was not available, try getting it from the source
-		if ($this->package === false) {
-			$this->package = $this->getRemoteContent($url);
-			if ($this->package !== false) $this->cacheResponse($url, $this->package->content);
+			// Do not hold the directory lock while fetching the upstream response.
+			if ($this->package === false) {
+				$this->package = $this->getRemoteContent($url);
+				if ($this->package !== false && $cacheAvailable) {
+					if (flock($directoryLock, LOCK_SH)) {
+						try {
+							$this->cacheResponse($url, $this->package->content);
+						} finally {
+							flock($directoryLock, LOCK_UN);
+						}
+					} else {
+						logWarn("Could not lock proxy cache directory for writing");
+					}
+				}
+			}
+		} finally {
+			if ($directoryLock !== false) fclose($directoryLock);
 		}
 
 		// Bail if the content retrieval failed

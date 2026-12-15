@@ -233,43 +233,51 @@ class analytics {
 		// Ensure the cache directory exists, fail open if it can't be created
 		if (!is_dir($this->cacheDir) && !@mkdir($this->cacheDir, 0700) && !is_dir($this->cacheDir)) return; // fail open rather than block legitimate traffic
 		
-		// Run the garbage collector for rate limit files
-		garbageCollector($this->cacheDir, 300, '/^RATE_.*/');
+		$directoryLock = openCacheDirectoryLock($this->cacheDir);
+		if ($directoryLock === false) return;
+		try {
+			garbageCollector($this->cacheDir, 300, '/^RATE_.*/', $directoryLock);
+			if (!flock($directoryLock, LOCK_SH)) {
+				logWarn("Could not lock analytics cache directory");
+				return;
+			}
+			try {
+				$cacheFile = $this->cacheDir . DIRECTORY_SEPARATOR . "RATE_" . $scope . "_" . md5($ip);
+				$handle = @fopen($cacheFile, "c+");
+				if ($handle === false) {
+					logWarn("Could not open analytics rate limit file");
+					return;
+				}
+				try {
+					if (!flock($handle, LOCK_EX)) {
+						logWarn("Could not lock analytics rate limit file");
+						return;
+					}
 
-		// Construct the cache file path for this IP and scope
-		$cacheFile = $this->cacheDir . DIRECTORY_SEPARATOR . "RATE_" . $scope . "_" . md5($ip);
+					$now = time();
+					$contents = stream_get_contents($handle);
+					$timestamps = json_decode((string)$contents, true);
+					if (!is_array($timestamps)) $timestamps = array();
+					$timestamps = array_values(array_filter($timestamps, function($timestamp) use ($now) { return ($now - $timestamp) < 60; }));
 
-		// Get the current timestamp for rate limiting calculations
-		$now = time();
-
-		// Open the cache file for reading and writing, create it if it doesn't exist
-		$handle = @fopen($cacheFile, "c+");
-		if ($handle === false) return; // fail open rather than block legitimate traffic if the temp dir is unwritable
-
-		// Acquire an exclusive lock on the cache file to prevent race conditions
-		flock($handle, LOCK_EX);
-
-		// Read the existing timestamps from the cache file
-		$contents = stream_get_contents($handle);
-		$timestamps = json_decode((string)$contents, true);
-		if (!is_array($timestamps)) $timestamps = array();
-
-		// Filter out timestamps older than 60 seconds to enforce the rate limit window
-		$timestamps = array_values(array_filter($timestamps, function($timestamp) use ($now) { return ($now - $timestamp) < 60; }));
-
-		// Determine if the rate limit has been exceeded for this IP and scope
-		$limitExceeded = count($timestamps) >= $limit;
-		if (!$limitExceeded) {
-			$timestamps[] = $now;
-			ftruncate($handle, 0);
-			rewind($handle);
-			fwrite($handle, json_encode($timestamps));
-			fflush($handle);
+					$limitExceeded = count($timestamps) >= $limit;
+					if (!$limitExceeded) {
+						$timestamps[] = $now;
+						ftruncate($handle, 0);
+						rewind($handle);
+						fwrite($handle, json_encode($timestamps));
+						fflush($handle);
+					}
+					flock($handle, LOCK_UN);
+				} finally {
+					fclose($handle);
+				}
+			} finally {
+				flock($directoryLock, LOCK_UN);
+			}
+		} finally {
+			fclose($directoryLock);
 		}
-
-		// Release the lock and close the cache file handle
-		flock($handle, LOCK_UN);
-		fclose($handle);
 
 		// If the rate limit was exceeded, send a Retry-After header and exit with an error
 		if ($limitExceeded) {

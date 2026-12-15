@@ -42,6 +42,21 @@ On mobile, use Choose print location on map, pan and zoom, then select Use this
 location to return to the print options. The selected center remains available
 when the sidebar hides the map. Cancel restores the original map position.
 
+To make a mapbook, select Create a mapbook (multiple pages) from the Output
+Format dropdown. Frame an area and
+select its scale, then choose Add current print area. Repeat for each page;
+on mobile, choose and confirm a print location before adding each area.
+Numbered outlines show saved areas. The page list supports Show and Remove;
+pages print in the order added. Each area retains its center, rotation and
+ground scale (including when saved using Current map scale). Layout, DPI,
+title, map items and the visible map layers at export apply to every page.
+Changing layout updates all saved outlines. Saved areas remain available when
+switching output formats, until the application is reloaded.
+Generate Mapbook opens one preview with Page X of Y printed on every page. Choose Print / Save
+as PDF and save all pages to get one multipage PDF; no PDF download library or
+server-side PDF service is required. Pages render sequentially; if any page
+fails, the incomplete preview is closed and the error is shown.
+
 Allow popups, then choose Generate Print and Print / Save as PDF in the new
 window. Use matching paper/orientation, 100% scale, no margins and no browser
 headers/footers to preserve physical scale. Configure print title, datum,

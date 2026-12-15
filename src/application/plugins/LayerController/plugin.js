@@ -1027,7 +1027,7 @@ class LayerController {
 	 * @returns () nothing
 	 * Function that refreshes the overlay legend
 	 */
-	refreshOverlayLegend(layerId, availabilityOnly) {
+	refreshOverlayLegend(layerId) {
 		// Get the referenced layer
 		var subjectLayer;
 		$.each(app.map.getLayers().getArray(), function (index, layer) {
@@ -1048,7 +1048,6 @@ class LayerController {
 		};
 		if (this.usesVectorLegend(subjectLayer)) {
 			setAvailable(this.renderVectorLegend(subjectLayer, legend));
-			if (!availabilityOnly) resetLayerStatistics(subjectLayer);
 			return;
 		}
 
@@ -1085,12 +1084,10 @@ class LayerController {
 				setAvailable(false);
 			});
 			image.attr("src", legendUrl);
-			if (!availabilityOnly && source && typeof source.refresh === "function") source.refresh();
 		} else {
 			image.removeAttr("src");
 			setAvailable(false);
 		}
-		if (!availabilityOnly) resetLayerStatistics(subjectLayer);
 	}
 	
 	/**
@@ -2833,7 +2830,7 @@ class LayerController {
 	setOverlayLayerStyle(layer, styleName) {
 		layer.getSource().updateParams({ STYLES: styleName });
 		var layerId = ol.util.getUid(layer);
-		this.refreshOverlayLegend(layerId, $("#lc-legend-div-" + layerId).css("display") == "none");
+		this.refreshOverlayLegend(layerId);
 		rememberState();
 	}
 
@@ -3070,7 +3067,7 @@ class LayerController {
 		this.watchLayerStatus(layer, clone[0]);
 		app.plugins.LayerController.showLayerStatus(ol.util.getUid(layer));
 		// Coalesce source and style changes, including batches of added features.
-		this.refreshOverlayLegend(ol.util.getUid(layer), true);
+		this.refreshOverlayLegend(ol.util.getUid(layer));
 		if (layer instanceof ol.layer.Vector) {
 			let pending = false;
 			const key = layer.on("change", function() {
@@ -3084,7 +3081,7 @@ class LayerController {
 					}
 					const controller = app.plugins.LayerController;
 					if (controller.usesVectorLegend(layer) || (!layer.get("legendImageUrl") && layer.get("wmsLegend"))) {
-						controller.refreshOverlayLegend(ol.util.getUid(layer), true);
+						controller.refreshOverlayLegend(ol.util.getUid(layer));
 					}
 				}, 0);
 			});
@@ -3751,7 +3748,7 @@ class LayerController {
 					if (layerId) {
 						const layer = app.map.getLayers().getArray().find((item) => ol.util.getUid(item) == layerId);
 						if (layer && app.plugins.LayerController.usesVectorLegend(layer)) {
-							if (resolutionChanged) app.plugins.LayerController.refreshOverlayLegend(layerId, true);
+							if (resolutionChanged) app.plugins.LayerController.refreshOverlayLegend(layerId);
 						} else if ($("#lc-legend-div-" + layerId).css("display") != "none") {
 							app.plugins.LayerController.refreshOverlayLegend(layerId);
 						}

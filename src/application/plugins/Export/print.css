@@ -27,4 +27,5 @@ body { margin: 0; background: #ddd; color: #111; font: 10pt Arial, sans-serif; }
 	body { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 	.print-toolbar { display: none; }
 	.print-page { margin: 0; break-inside: avoid; }
+	.print-page + .print-page { break-before: page; }
 }

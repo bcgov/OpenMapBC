@@ -13,7 +13,16 @@
 		</select>
 	</div>
 	<div class="mb-3"><label class="form-label" for="print-format">Output Format</label>
-		<select class="form-select form-select-sm" id="print-format"><option>Print / Save as PDF</option></select>
+		<select class="form-select form-select-sm" id="print-format">
+			<option value="single">Print / Save as PDF</option>
+			<option value="mapbook">Create a mapbook (multiple pages)</option>
+		</select>
+		<div id="print-mapbook-group" class="mt-2" style="display:none;">
+			<p class="small text-muted">Pan and zoom to frame each area, select its scale, then add it as a page. Each page keeps its center, rotation and scale. Layout, resolution, title and map items apply to all pages.</p>
+			<button id="print-add-area" type="button" class="btn btn-outline-primary btn-sm">Add current print area</button>
+			<ol id="print-areas" class="small mt-2 mb-1" aria-label="Mapbook pages"></ol>
+			<p class="small text-muted mb-0">Pages export in the order listed, numbered Page X of Y. Use Show to revisit an area, or Remove to delete it. Choose Save as PDF in the preview to save one multipage PDF.</p>
+		</div>
 	</div>
 	<div class="mb-3"><label class="form-label" for="print-dpi">Resolution</label>
 		<select class="form-select form-select-sm" id="print-dpi" disabled><option>Current displayed map resolution</option></select>
