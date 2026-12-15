@@ -26,10 +26,15 @@ class ZoomToGeoLocation {
 		
 		var showBlip = this.pcfg.showBlip;
 		var button = document.createElement('button');
-		button.innerHTML = '⌖'; // Device location icon
+		var icon = document.createElement('img');
+		icon.src = "./application/plugins/ZoomToGeoLocation/img/location.svg";
+		icon.width = 24;
+		icon.height = 24;
+		icon.alt = "";
+		button.appendChild(icon);
 		
 		var element = document.createElement('div');
-		element.title = "Device location!";
+		element.title = "Zoom to your location";
 		element.id = "device-location-btn";
 		element.className = 'device-location-btn ol-control';
 		element.appendChild(button);
@@ -37,7 +42,7 @@ class ZoomToGeoLocation {
 		addMapControl(element, this.zonePosition);
 
 		button.type = "button";
-		button.setAttribute("aria-label", "Zoom to device location");
+		button.setAttribute("aria-label", "Zoom to your location");
 		button.addEventListener("click", () => {
 			// Prevent overlapping requests and show feedback while the device finds a fix.
 			if (button.disabled) return;
@@ -49,7 +54,7 @@ class ZoomToGeoLocation {
 			getGeoLocation(function(geoLoc, error) {
 				button.disabled = false;
 				button.removeAttribute("aria-busy");
-				element.title = "Zoom to device location";
+				element.title = "Zoom to your location";
 				if (error) {
 					var messages = {
 						0: "Geolocation is not supported by this browser.",

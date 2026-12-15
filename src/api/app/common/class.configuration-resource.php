@@ -130,11 +130,11 @@ class configurationResource {
 
 	/**
 	 * Function: openCache
-	 * @param () none
-	 * @return (resource|boolean) locked resource lock handle or false
-	 * Function to open and lock the cache for the requested resource
+	 * @param (array) $record
+	 * @return (boolean) whether the cache is available
+	 * Function to open the cache directory and select the active version's cache file
 	 */
-	private function openCache() {
+	private function openCache($record) {
 		if (is_link(dirname($this->cacheDir))) {
 			logWarn("Resource cache parent directory is a symbolic link");
 			return false;
@@ -163,14 +163,13 @@ class configurationResource {
 			}
 		}
 
-		// Determine the lock file path and open it for exclusive access
+		// Keep cache cleanup from removing files while a request is using the directory.
 		$lockPath = $this->cacheDir . DIRECTORY_SEPARATOR . ".lock";
 		if (is_link($lockPath)) {
 			logWarn("Resource cache directory lock is a symbolic link");
 			return false;
 		}
 
-		// Open the lock file for the cache directory
 		$directoryLock = @fopen($lockPath, "c+b");
 		if ($directoryLock === false) {
 			logWarn("Could not open resource cache directory lock");
@@ -181,14 +180,13 @@ class configurationResource {
 			logWarn("Could not secure or lock resource cache directory");
 			return false;
 		}
-
-		// Store the lock handle for later use
 		$this->cacheDirLock = $directoryLock;
-		$key = hash("sha256", serialize(array(
-			__DIR__, DB_HOST, DB_PORT, DB_NAME, $this->appRealm, $this->appName, $this->resourcePath
-		)));
 
-		// Determine the cache file path based on the computed key
+		// Versioned paths keep concurrent fills of different versions independent.
+		$key = hash("sha256", serialize(array(
+			__DIR__, DB_HOST, DB_PORT, DB_NAME, $this->appRealm, $this->appName, $this->resourcePath,
+			(string)$record["RESOURCE_ID"], (string)$record["VERSION"]
+		)));
 		$file = $this->cacheDir . DIRECTORY_SEPARATOR . $key;
 		if (is_link($file)) {
 			logWarn("Resource cache file is a symbolic link");
@@ -196,31 +194,8 @@ class configurationResource {
 			return false;
 		}
 
-		// Use a separate lock file so replacing the cache file does not replace the lock
-		$resourceLockPath = $file . ".lock";
-		if (is_link($resourceLockPath)) {
-			logWarn("Resource cache lock is a symbolic link");
-			$this->closeCacheDirectory(false);
-			return false;
-		}
-		$handle = @fopen($resourceLockPath, "c+b");
-		if ($handle === false) {
-			logWarn("Could not open resource cache lock");
-			$this->closeCacheDirectory(false);
-			return false;
-		}
-
-		if (!@chmod($resourceLockPath, 0600) || !flock($handle, LOCK_EX)) {
-			fclose($handle);
-			logWarn("Could not secure or lock resource cache lock");
-			$this->closeCacheDirectory(false);
-			return false;
-		}
-		if (!@touch($resourceLockPath)) logWarn("Could not update resource cache lock last-used time");
-
-		// Store the cache file path for later use and return the file handle
 		$this->cacheFilePath = $file;
-		return $handle;
+		return true;
 	}
 
 	/**
@@ -393,9 +368,18 @@ class configurationResource {
 		if ($record === false) exitWithError(500, "Could not read resource version");
 		if (!is_array($record)) exitWithError(404, "Resource not found");
 
-		// Attempt to read the resource from the cache
-		$handle = $this->openCache();
-		$content = $handle === false ? false : $this->readCache($record);
+		// Read versioned cache entries without taking the per-resource lock.
+		$cacheAvailable = $this->openCache($record);
+		$content = $cacheAvailable ? $this->readCache($record) : false;
+		$resourceLock = false;
+		if ($cacheAvailable && $content === false) {
+			// Wait for one version-specific fill, then reuse its cache entry if available.
+			$resourceLock = openCacheFillLock(
+				$this->cacheFilePath . ".lock",
+				function() use ($record) { return $this->readCache($record); },
+				$content
+			);
+		}
 		$this->resource->contentSource = $content === false ? "Database" : "Database (cached)";
 		
 		// If the resource is not found in the cache, read it from the database
@@ -423,14 +407,15 @@ class configurationResource {
 			if ($content === false || is_null($content)) exitWithError(404, "Resource not found");
 			$content = self::decodeBinaryContent((string)$content, $this->resourcePath);
 
-			// Write the resource content to the cache if a valid cache handle exists
-			if ($handle !== false) $this->writeCache($record, $content);
+			// Write only when this request holds the lock for the cache miss.
+			if ($resourceLock !== false) $this->writeCache($record, $content);
 		}
 
-		// Release the cache handle if it was opened
-		if ($handle !== false) {
-			flock($handle, LOCK_UN);
-			fclose($handle);
+		// Release cache locks if they were opened
+		if ($resourceLock !== false) {
+			closeCacheFillLock($this->cacheFilePath . ".lock", $resourceLock);
+		}
+		if ($cacheAvailable) {
 			$this->closeCacheDirectory(true);
 		}
 

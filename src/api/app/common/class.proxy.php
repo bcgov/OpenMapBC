@@ -87,6 +87,8 @@ class proxy {
 		}
 
 		$directoryLock = openCacheDirectoryLock($this->cacheDir);
+		$cacheLock = false;
+		$cacheLockPath = null;
 		try {
 			$this->package = false;
 			$cacheAvailable = $directoryLock !== false;
@@ -104,10 +106,19 @@ class proxy {
 				}
 			}
 
+			if ($this->package === false && $cacheAvailable && $this->proxyConfig->maxCacheAgeSeconds != 0) {
+				$cacheLockPath = $this->generateCacheFilePath($url) . ".lock";
+				$cacheLock = openCacheFillLock(
+					$cacheLockPath,
+					function() use ($url) { return $this->getCachedContent($url); },
+					$this->package
+				);
+			}
+
 			// Do not hold the directory lock while fetching the upstream response.
 			if ($this->package === false) {
 				$this->package = $this->getRemoteContent($url);
-				if ($this->package !== false && $cacheAvailable) {
+				if ($this->package !== false && $cacheAvailable && $cacheLock !== false) {
 					if (flock($directoryLock, LOCK_SH)) {
 						try {
 							$this->cacheResponse($url, $this->package->content);
@@ -120,6 +131,7 @@ class proxy {
 				}
 			}
 		} finally {
+			if ($cacheLock !== false) closeCacheFillLock($cacheLockPath, $cacheLock);
 			if ($directoryLock !== false) fclose($directoryLock);
 		}
 
@@ -152,61 +164,114 @@ class proxy {
 			exitWithError(500, "Could not create proxy configuration cache directory");
 		}
 
-		// Create the cache if it does not exist
-		$handle = @fopen($this->proxyConfigCacheFileName, "c+");
-		if ($handle === false) exitWithError(500, "Could not open proxy configuration cache");
-		if (!@chmod($this->proxyConfigCacheFileName, 0600) || !flock($handle, LOCK_EX)) {
-			fclose($handle);
-			exitWithError(500, "Could not secure proxy configuration cache");
-		}
+		$configs = $this->readProxyConfigurationCache();
+		if ($configs !== false) return $configs;
 
-		// Attempt to read the existing cache content
+		$lockPath = $this->proxyConfigCacheFileName . ".lock";
+		$cacheLock = openCacheFillLock(
+			$lockPath,
+			function() { return $this->readProxyConfigurationCache(); },
+			$configs
+		);
+		if ($configs !== false) return $configs;
+
+		// Load fresh configurations only after this request owns the cache-fill marker.
+		$dbRO = new database("RO");
+		$result = $dbRO->query("SELECT [MATCH_KEY], [MAX_CACHE_AGE_SECONDS], [TARGET_ENDPOINT], [ADDITIONAL_URL_PARAMS], [ADDITIONAL_HEADERS] FROM [dbo].[PROXY_CONFIG] WHERE [APP_REALM] = ? ORDER BY [PROXY_CONFIG_ID] ASC", array($appRealm));
+		$configs = array();
+		while (true) {
+			$record = sqlsrv_fetch_array($result, SQLSRV_FETCH_ASSOC);
+			if ($record === null) break;
+			if ($record === false) exitWithError(500, "Could not read proxy configurations");
+			$config = array("maxCacheAgeSeconds" => (string)$record["MAX_CACHE_AGE_SECONDS"]);
+			foreach (array("TARGET_ENDPOINT" => "targetEndPoint", "ADDITIONAL_URL_PARAMS" => "additionalUrlParams", "ADDITIONAL_HEADERS" => "additionalHeaders") as $column => $property) {
+				if ($record[$column] !== null && $record[$column] !== "") $config[$property] = $record[$column];
+			}
+			$configs[$record["MATCH_KEY"]] = $config;
+		}
+		sqlsrv_free_stmt($result);
+		$dbRO->disconnect();
+
+		if ($cacheLock !== false) {
+			$cacheWritten = $this->writeProxyConfigurationCache($configs);
+			closeCacheFillLock($lockPath, $cacheLock);
+			if (!$cacheWritten) exitWithError(500, "Could not write proxy configuration cache");
+		}
+		return $configs;
+	}
+
+	/**
+	 * Read a valid cached proxy configuration set.
+	 * @return (array|boolean) configurations or false when the cache is missing or stale
+	 */
+	private function readProxyConfigurationCache() {
+		if (is_link($this->proxyConfigCacheFileName)) {
+			logWarn("Proxy configuration cache is a symbolic link");
+			return false;
+		}
+		$handle = @fopen($this->proxyConfigCacheFileName, "rb");
+		if ($handle === false) return false;
 		try {
-			// Read the cached content from the file handle
-			$cached = json_decode(stream_get_contents($handle), true);
-			if (is_array($cached) && isset($cached["cacheKey"], $cached["fetchedAt"], $cached["configs"]) &&
-				$cached["cacheKey"] === $this->proxyConfigCacheKey &&
-				is_int($cached["fetchedAt"]) && is_array($cached["configs"]) &&
-				$cached["fetchedAt"] <= time() && time() - $cached["fetchedAt"] < $this->proxyConfigCacheFileMaxAgeSeconds) {
-				return $cached["configs"];
-			}
-
-			// If the cache is not valid, proceed to fetch fresh configurations from the database
-			$dbRO = new database("RO");
-			$result = $dbRO->query("SELECT [MATCH_KEY], [MAX_CACHE_AGE_SECONDS], [TARGET_ENDPOINT], [ADDITIONAL_URL_PARAMS], [ADDITIONAL_HEADERS] FROM [dbo].[PROXY_CONFIG] WHERE [APP_REALM] = ? ORDER BY [PROXY_CONFIG_ID] ASC", array($appRealm));
-			
-			// Initialize the configurations array
-			$configs = array();
-
-			// Iterate through the database result set and build the configurations array
-			while (true) {
-				$record = sqlsrv_fetch_array($result, SQLSRV_FETCH_ASSOC);
-				if ($record === null) break;
-				if ($record === false) exitWithError(500, "Could not read proxy configurations");
-				$config = array("maxCacheAgeSeconds" => (string)$record["MAX_CACHE_AGE_SECONDS"]);
-				foreach (array("TARGET_ENDPOINT" => "targetEndPoint", "ADDITIONAL_URL_PARAMS" => "additionalUrlParams", "ADDITIONAL_HEADERS" => "additionalHeaders") as $column => $property) {
-					if ($record[$column] !== null && $record[$column] !== "") $config[$property] = $record[$column];
-				}
-				$configs[$record["MATCH_KEY"]] = $config;
-			}
-			sqlsrv_free_stmt($result);
-			$dbRO->disconnect();
-
-			// Encode the configurations and write them to the cache file
-			$encoded = json_encode(array("cacheKey" => $this->proxyConfigCacheKey, "fetchedAt" => time(), "configs" => $configs));
-			if ($encoded === false || !rewind($handle) || !ftruncate($handle, 0) ||
-				fwrite($handle, $encoded) !== strlen($encoded) || !fflush($handle)) {
-				exitWithError(500, "Could not write proxy configuration cache");
-			}
-
-			// Return the fresh configurations to the caller
-			return $configs;
-		
-		// Catch any exceptions during cache read/write and propagate them
+			$encoded = stream_get_contents($handle);
 		} finally {
-			flock($handle, LOCK_UN);
 			fclose($handle);
 		}
+		if ($encoded === false) {
+			logWarn("Could not read proxy configuration cache");
+			return false;
+		}
+		$cached = json_decode($encoded, true);
+		if (!is_array($cached) || !isset($cached["cacheKey"], $cached["fetchedAt"], $cached["configs"]) ||
+			$cached["cacheKey"] !== $this->proxyConfigCacheKey ||
+			!is_int($cached["fetchedAt"]) || !is_array($cached["configs"]) ||
+			$cached["fetchedAt"] > time() || time() - $cached["fetchedAt"] >= $this->proxyConfigCacheFileMaxAgeSeconds) {
+			return false;
+		}
+		return $cached["configs"];
+	}
+
+	/**
+	 * Atomically write the proxy configuration cache.
+	 * @param (array) $configs
+	 * @return (boolean) whether the cache was written
+	 */
+	private function writeProxyConfigurationCache($configs) {
+		$encoded = json_encode(array(
+			"cacheKey" => $this->proxyConfigCacheKey,
+			"fetchedAt" => time(),
+			"configs" => $configs
+		));
+		if ($encoded === false) {
+			logWarn("Could not encode proxy configuration cache");
+			return false;
+		}
+
+		$directory = realpath(dirname($this->proxyConfigCacheFileName));
+		if ($directory === false || !is_writable($directory)) {
+			logWarn("Proxy configuration cache directory is not writable");
+			return false;
+		}
+		$tempFileName = @tempnam($directory, "proxy_config_");
+		if ($tempFileName === false) {
+			logWarn("Could not create temporary proxy configuration cache file");
+			return false;
+		}
+
+		if (realpath(dirname($tempFileName)) !== $directory) {
+			$error = "Temporary proxy configuration cache file was created outside the cache directory";
+		} elseif (!@chmod($tempFileName, 0600)) {
+			$error = "Could not secure temporary proxy configuration cache file";
+		} elseif (@file_put_contents($tempFileName, $encoded) !== strlen($encoded)) {
+			$error = "Could not write temporary proxy configuration cache file";
+		} elseif (!@rename($tempFileName, $this->proxyConfigCacheFileName)) {
+			$error = "Could not replace proxy configuration cache file";
+		} else {
+			return true;
+		}
+
+		if (!@unlink($tempFileName)) logWarn("Could not remove temporary proxy configuration cache file: " . $tempFileName);
+		logWarn($error . ": " . $this->proxyConfigCacheFileName);
+		return false;
 	}
 
 	/**

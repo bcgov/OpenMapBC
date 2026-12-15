@@ -247,20 +247,17 @@
 	font-size: 0;
 	line-height: 0;
 	position: relative;
+	background: linear-gradient(160deg, rgba(18, 72, 156, 0.9), rgba(13, 50, 110, 0.88));
+}
+.ol-attribution button:hover {
+	background: linear-gradient(160deg, rgba(34, 104, 214, 0.95), rgba(18, 72, 156, 0.92));
 }
 .ol-attribution button::before {
-	content: "\e07c";
-	display: block;
-	font-family: "Icons";
-	font-size: 13px;
-	line-height: 30px;
-	text-align: center;
-	color: #ffffff;
-	-webkit-text-fill-color: #ffffff;
-	font-style: normal;
-	font-weight: normal;
-	-webkit-font-smoothing: antialiased;
-	-moz-osx-font-smoothing: grayscale;
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url("../img/info.svg") center / 28px 28px no-repeat;
+	pointer-events: none;
 }
 
 /* Bootstrap Overrides */

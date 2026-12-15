@@ -69,6 +69,102 @@ function openCacheDirectoryLock($directory) {
 }
 
 /**
+ * Open a temporary marker for a cache fill, waiting for another fill to finish.
+ * @param (string) $lockPath
+ * @param (callable) $cacheReader
+ * @param (mixed) &$cachedValue
+ * @param (integer) $staleSeconds
+ * @return (resource|boolean) marker handle, or false if the cache was filled or locking failed
+ */
+function openCacheFillLock($lockPath, $cacheReader, &$cachedValue, $staleSeconds = 60) {
+	$nextStaleCheck = 0;
+	$createFailures = 0;
+	while (true) {
+		clearstatcache(true, $lockPath);
+		if (is_link($lockPath)) {
+			logWarn("Cache fill lock is a symbolic link: " . $lockPath);
+			return false;
+		}
+
+		if (!file_exists($lockPath)) {
+			$cachedValue = call_user_func($cacheReader);
+			if ($cachedValue !== false) return false;
+
+			$handle = @fopen($lockPath, "x+b");
+			if ($handle !== false) {
+				if (!flock($handle, LOCK_EX | LOCK_NB)) {
+					@unlink($lockPath);
+					fclose($handle);
+					logWarn("Could not lock cache fill marker: " . $lockPath);
+					return false;
+				}
+				if (!@chmod($lockPath, 0600)) {
+					@unlink($lockPath);
+					flock($handle, LOCK_UN);
+					fclose($handle);
+					logWarn("Could not secure cache fill marker: " . $lockPath);
+					return false;
+				}
+				$cachedValue = call_user_func($cacheReader);
+				if ($cachedValue !== false) {
+					closeCacheFillLock($lockPath, $handle);
+					return false;
+				}
+				return $handle;
+			}
+
+			clearstatcache(true, $lockPath);
+			if (!file_exists($lockPath)) {
+				$createFailures++;
+				if ($createFailures >= 3) {
+					logWarn("Could not create cache fill marker: " . $lockPath);
+					return false;
+				}
+				usleep(100000);
+				continue;
+			}
+		}
+
+		$createFailures = 0;
+		if (microtime(true) >= $nextStaleCheck) {
+			$nextStaleCheck = microtime(true) + 1;
+			clearstatcache(true, $lockPath);
+			$staleHandle = @fopen($lockPath, "r+b");
+			if ($staleHandle !== false) {
+				$stat = fstat($staleHandle);
+				$isStale = $stat !== false && time() - $stat["mtime"] >= $staleSeconds;
+				if ($isStale && flock($staleHandle, LOCK_EX | LOCK_NB)) {
+					if (!@unlink($lockPath)) {
+						flock($staleHandle, LOCK_UN);
+						fclose($staleHandle);
+						logWarn("Could not remove stale cache fill marker: " . $lockPath);
+						return false;
+					}
+					flock($staleHandle, LOCK_UN);
+					fclose($staleHandle);
+					continue;
+				}
+				fclose($staleHandle);
+			}
+		}
+
+		usleep(100000);
+	}
+}
+
+/**
+ * Remove a cache-fill marker after filling or rechecking the cache.
+ * @param (string) $lockPath
+ * @param (resource) $handle
+ * @return () nothing
+ */
+function closeCacheFillLock($lockPath, $handle) {
+	if (!@unlink($lockPath)) logWarn("Could not remove cache fill marker: " . $lockPath);
+	flock($handle, LOCK_UN);
+	fclose($handle);
+}
+
+/**
  * Function: garbageCollector
  * @param (string) $directory
  * @param (integer) $maxCacheAge
