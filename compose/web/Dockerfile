@@ -37,8 +37,8 @@ RUN curl -fsSL \
 RUN pie install microsoft/sqlsrv:5.14.0 \
     && pie install microsoft/pdo_sqlsrv:5.14.0
 
-# Enable Apache rewrite and remote IP support
-RUN a2enmod rewrite remoteip
+# Enable Apache rewrite, remote IP, and compression support
+RUN a2enmod rewrite remoteip deflate
 
 # Configure Apache to listen on port 8080
 RUN sed -i 's/^Listen 80$/Listen 8080/' /etc/apache2/ports.conf
