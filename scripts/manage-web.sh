@@ -15,8 +15,8 @@ CONFIG_SECRET="openmapbc-web-conf"
 CACHE_PVC="${APP}-cache"
 CACHE_PVC_SIZE="5Gi"
 CACHE_MOUNT_PATH="/var/cache/ombc"
-MIN_REPLICAS=3
-MAX_REPLICAS=5
+MIN_REPLICAS=2
+MAX_REPLICAS=3
 CPU_TARGET=75
 
 # --------------------------------------------------
@@ -70,7 +70,6 @@ if [[ "$ACTION" == "remove" ]]; then
     oc delete deployment "${APP}" --ignore-not-found
     oc delete buildconfig "${APP}" --ignore-not-found
     oc delete imagestream "${APP}" --ignore-not-found
-    oc delete pvc "${CACHE_PVC}" --ignore-not-found
 
     echo
     echo ">>> OpenMapBC removed."

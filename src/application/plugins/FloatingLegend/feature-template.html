@@ -97,6 +97,7 @@
     }
     #fl-legend-container .fl-legend-header button{
         position: absolute;
+        z-index: 92;
         display: block;
         margin: 0;
         padding: 0;
@@ -122,6 +123,23 @@
     #fl-legend-container .fl-legend-exit-btn{
         top: 3px;
         right: 5px;
+    }
+    @media (pointer: coarse){
+        #fl-legend-container .fl-legend-header{
+            min-height: 44px;
+            padding-right: 88px;
+        }
+        #fl-legend-container .fl-legend-header button{
+            width: 44px;
+            height: 44px;
+            top: 0;
+        }
+        #fl-legend-container .fl-lock-btn{
+            right: 44px;
+        }
+        #fl-legend-container .fl-legend-exit-btn{
+            right: 0;
+        }
     }
     #fl-legend-body{
         flex: 1 1 auto;

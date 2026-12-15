@@ -27,6 +27,7 @@ class LayerController {
 		this.selectedAddableLayerIndex = null;
 		this.maxCacheAttempts = 2;
 		this.searchForLayersIsWorking = false;
+		this.layerAdderLoadingCount = 0;
 		this.groups = new Set(); // Used to store the groups and keep track of which groups have been added to the sidebar
 		this.showLayerGrouping = false; // Used to determine if overlay layer grouping should be shown
 		this.addPlugin();
@@ -790,6 +791,17 @@ class LayerController {
 		});
 	}
 
+	// Keep the heading indicator visible while any layer-adder operation is running.
+	startLayerAdderLoading() {
+		this.layerAdderLoadingCount++;
+		$("#lc-adder-loading").removeClass("d-none");
+	}
+
+	stopLayerAdderLoading() {
+		this.layerAdderLoadingCount--;
+		if (this.layerAdderLoadingCount === 0) $("#lc-adder-loading").addClass("d-none");
+	}
+
 	/**
 	 * Function: cacheGetCapabilities
 	 * @param () none
@@ -797,12 +809,11 @@ class LayerController {
 	 * Function that caches source indexes for 48 hours after retrieval.
 	 */
 	cacheGetCapabilities() {
-		// Show spinner
-		var spinner = new Spinner(app.spinnerOptionsMedium).spin($("#lc-addable-layers-ig")[0]);
+		this.startLayerAdderLoading();
 
 		if (!this.pcfg.additionalSources.length) {
 			this.searchForLayers(null);
-			spinner.stop();
+			this.stopLayerAdderLoading();
 			return;
 		}
 		// Setup misc variables
@@ -837,10 +848,10 @@ class LayerController {
 				logger("WARN", controller.name + ": Unable to persist source index for " + (source.name || source.url));
 			}
 
-			// Show all of the layers and kill spinner if done
+			// Show all of the layers and finish loading when all sources are done.
 			if (additionalSourceCompleteCounter >= app.plugins.LayerController.pcfg.additionalSources.length) {
 				app.plugins.LayerController.searchForLayers(null);
-				spinner.stop();
+				controller.stopLayerAdderLoading();
 			}
 		}
 
@@ -2245,8 +2256,8 @@ class LayerController {
 		if (this.searchForLayersIsWorking) return;
 		this.searchForLayersIsWorking = true;
 		
-		// Start the spinner
-		var spinner = new Spinner(app.spinnerOptionsMedium).spin($("#lc-addable-layers-ig")[0]);
+		this.startLayerAdderLoading();
+		var controller = this;
 
 		this.clearAddableLayerSelection();
 		$("#lc-matching-layers").empty();
@@ -2271,7 +2282,7 @@ class LayerController {
 			app.plugins.LayerController.searchForLayersIsWorking = false;
 			setTimeout(function () {
 				$("#lc-filter-input").prop("readonly", false);
-				spinner.stop();
+				controller.stopLayerAdderLoading();
 			}, 100);
 		};
 
@@ -2934,70 +2945,6 @@ class LayerController {
 			}
 		}
 
-		// Register layer status handler (ImageWMS / ImageArcGISRest)
-		if (layer.getSource() instanceof ol.source.ImageWMS === true || layer.getSource() instanceof ol.source.ImageArcGISRest === true) {
-			layer.getSource().on("imageloadstart", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().on("imageloadend", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().on("imageloaderror", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-		}
-
-		// Register layer status handler (TileWMS)
-		if (layer.getSource() instanceof ol.source.TileWMS === true) {
-			layer.getSource().on("tileloadstart", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().on("tileloadend", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().on("tileloaderror", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-		}
-		
-		// Register layer status handler (Vector)
-		if (layer.getSource() instanceof ol.source.Vector === true) {
-			layer.getSource().on("featuresloadstart", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().on("featuresloadend", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().on("featuresloaderror", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-		}
-		
-		// Register layer status handler (Vector Cluster)
-		if (layer.getSource() instanceof ol.source.Cluster === true) {
-			layer.getSource().getSource().on("featuresloadstart", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().getSource().on("featuresloadend", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-			layer.getSource().getSource().on("featuresloaderror", function (e) {
-				var layerId = ol.util.getUid(layer);
-				app.plugins.LayerController.showLayerStatus(layerId);
-			});
-		}
-		
 		// Register the layer refresh menu button
 		clone.find(".lc-overlay-refresh-menu-btn").click(function () {
 			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
@@ -3117,6 +3064,7 @@ class LayerController {
 		app.plugins.LayerController.tabContent.find(".lc-fs-overlays").show();
 
 		// Update the layer status
+		this.watchLayerStatus(layer, clone[0]);
 		app.plugins.LayerController.showLayerStatus(ol.util.getUid(layer));
 		// Coalesce source and style changes, including batches of added features.
 		this.refreshOverlayLegend(ol.util.getUid(layer), true);
@@ -3138,6 +3086,17 @@ class LayerController {
 				}, 0);
 			});
 		}
+	}
+
+	// Observe the counters after they change, regardless of source listener registration order.
+	watchLayerStatus(layer, control) {
+		var keys = layer.on(["change:loadingCount", "change:loadedCount", "change:errorCount"], function() {
+			if (!document.documentElement.contains(control)) {
+				ol.Observable.unByKey(keys);
+				return;
+			}
+			app.plugins.LayerController.showLayerStatus(ol.util.getUid(layer));
+		});
 	}
 
 	/**
@@ -3536,6 +3495,8 @@ class LayerController {
 				subjectLayer = layer;
 			}
 		});
+
+		if (!subjectLayer) return;
 
 		// Get the layer stat counts
 		var loadingCount = subjectLayer.get("loadingCount");

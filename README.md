@@ -50,7 +50,7 @@ DEFINE("DB_RO_USER", "<read-only-user>");
 DEFINE("DB_RO_PASS", "<read-only-password>");
 
 // Log settings
-DEFINE("LOG_ROOT", "/tmp");
+DEFINE("LOG_OUTPUT", "stdout");
 DEFINE("LOG_LEVEL", "INFO");
 
 ?>

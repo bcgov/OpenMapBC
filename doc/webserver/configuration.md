@@ -101,8 +101,9 @@ DEFINE("DB_RW_PASS", "<read-write-password>");
 DEFINE("DB_RO_USER", "<read-only-user>");
 DEFINE("DB_RO_PASS", "<read-only-password>");
 
-// Log file settings
-DEFINE("LOG_ROOT", "/path/to/logfile/root");
+// Log settings
+DEFINE("LOG_OUTPUT", "file"); // file or stdout
+DEFINE("LOG_ROOT", "/path/to/logfile/root"); // Required for file output
 DEFINE("LOG_LEVEL", "INFO"); // INFO, WARN, or ERROR
 ?>
 ```
@@ -113,7 +114,8 @@ DEFINE("LOG_LEVEL", "INFO"); // INFO, WARN, or ERROR
 - `APP_ENVIRONMENT` identifies the environment and should match the deployment.
 - `DB_RW_USER` and `DB_RW_PASS` require read/write database access.
 - `DB_RO_USER` and `DB_RO_PASS` require read-only database access.
-- `LOG_ROOT` must exist and be writable by the Apache/PHP process.
+- `LOG_OUTPUT` selects `file` or `stdout`; it defaults to `file` when omitted.
+- `LOG_ROOT` must exist and be writable by the Apache/PHP process for file output.
 - `LOG_LEVEL` controls application logging detail.
 - `ADMIN_TOKEN_SECRET` should be unique to each deployment and sufficiently
   random. Do not commit real secrets to source control.

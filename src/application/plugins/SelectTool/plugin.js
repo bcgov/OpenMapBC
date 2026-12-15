@@ -820,6 +820,8 @@ class SelectTool {
 	 * Function that lists all map layers displayed on the map
 	 */
 	findFeatures() {
+		// Reveal the mobile sidebar before checking whether the tab is visible.
+		if (isMobile() && $("#sidebar").is(":hidden")) showSidebar();
 		app.plugins.SelectTool.openTabIfVisible();
 
 		var spinner = new Spinner(app.spinnerOptionsMedium).spin($(app.plugins.SelectTool.tabContent)[0]);

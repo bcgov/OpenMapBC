@@ -238,6 +238,10 @@
 		margin-left: 2px;
 		animation: lc-layer-working-animation 2s infinite linear;	
 	}
+	/* Make the heading indicator slightly larger than the layer-row gear. */
+	#lc-adder-loading .lc-overlay-working {
+		font-size: 13px;
+	}
 	@keyframes lc-layer-working-animation {
 		0% {
 			transform: rotate(0deg);
@@ -659,7 +663,7 @@
 
 <!-- Add additional layers (hidden by default) -->
 <fieldset class="border p-2 layer-switcher lc-fs-layer-adder" style="display:none;">
-	<legend class="w-auto">Add layers</legend>
+	<legend class="w-auto">Add layers<span id="lc-adder-loading" class="ms-2 d-none" role="status"><span class="oi oi-cog lc-overlay-working" aria-hidden="true"></span><span class="visually-hidden">Loading layers...</span></span></legend>
 	<!-- Bootstrap tabs provide keyboard navigation and preserve each panel's state. -->
 	<div class="nav lc-adder-tabs" role="tablist" aria-label="Add layers">
 		<button id="lc-browse-layers-tab" class="nav-link active" type="button" role="tab" data-bs-toggle="tab" data-bs-target="#lc-browse-layers-panel" aria-controls="lc-browse-layers-panel" aria-selected="true"><span class="oi oi-layers me-1" aria-hidden="true"></span>Browse Layers</button>
