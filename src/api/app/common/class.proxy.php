@@ -330,10 +330,32 @@ class proxy {
 		// Generate the cache file path for the given source URL
 		$cacheFileName = $this->generateCacheFilePath($source);
 
-		// Write the content to the cache file if the directory is writable
-		if (is_writable(dirname($cacheFileName))) {
-			file_put_contents($cacheFileName, $content);
+		// Write a complete temporary file in the cache directory before replacing the cache entry
+		$directory = realpath($this->cacheDir);
+		if ($directory === false || !is_writable($directory)) {
+			logWarn("Proxy cache directory is not writable: " . $this->cacheDir);
+			return;
 		}
+
+		$tempFileName = @tempnam($directory, "proxy_");
+		if ($tempFileName === false) {
+			logWarn("Could not create temporary proxy cache file in: " . $directory);
+			return;
+		}
+
+		// tempnam can fall back to the system temporary directory if the requested directory is unavailable
+		if (realpath(dirname($tempFileName)) !== $directory) {
+			$error = "Temporary proxy cache file was created outside the cache directory";
+		} elseif (@file_put_contents($tempFileName, $content) !== strlen($content)) {
+			$error = "Could not write temporary proxy cache file";
+		} elseif (!@rename($tempFileName, $cacheFileName)) {
+			$error = "Could not replace proxy cache file";
+		} else {
+			return;
+		}
+
+		if (!@unlink($tempFileName)) logWarn("Could not remove temporary proxy cache file: " . $tempFileName);
+		logWarn($error . ": " . $cacheFileName);
 	}
 
 	/**

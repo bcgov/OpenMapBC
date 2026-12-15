@@ -5,6 +5,7 @@ class logger {
 	 */
 	private $logFolder;
 	private $logFile;
+	private $logOutput;
 	private $logName;
 	private $logLevel; // One of [INFO, WARN, ERROR]
 	private $severityLevels = array("INFO", "WARN", "ERROR");
@@ -18,19 +19,21 @@ class logger {
 	 * Constructor
 	 */	
 	function __construct($name) {
-		// Set the log file location, level, and name
-		$this->logFolder = LOG_ROOT . DIRECTORY_SEPARATOR;
+		// Set the log output, level, and name
+		$this->logOutput = defined("LOG_OUTPUT") ? LOG_OUTPUT : "file";
+		if (!in_array($this->logOutput, array("file", "stdout"), true)) throw new RuntimeException("Invalid LOG_OUTPUT");
 		$this->logLevel = strtoupper(LOG_LEVEL);
 		$this->logName = $name;
 		
 		// If log level does not exist, default to first level
 		if (array_search($this->logLevel, $this->severityLevels) === false) $this->logLevel = $this->severityLevels[0];
 		
-		// Build the full log filename/path
-		$this->logFile = $this->logFolder . date("Ymd") . "_" . $this->logName . ".log";
-		
-		// Test writability
-		if (!is_writable($this->logFolder)) exitWithError(500, "Log folder is not writable");
+		if ($this->logOutput === "file") {
+			// Build the full log filename/path and test writability
+			$this->logFolder = LOG_ROOT . DIRECTORY_SEPARATOR;
+			$this->logFile = $this->logFolder . date("Ymd") . "_" . $this->logName . ".log";
+			if (!is_writable($this->logFolder)) exitWithError(500, "Log folder is not writable");
+		}
 		
 		// Define the request GUID
 		$this->requestGUID = substr(md5($this->getIP() . microtime(true)), 0, 10);
@@ -144,6 +147,12 @@ class logger {
 				$severity, 
 				$message
 			]) . PHP_EOL;
+			if ($this->logOutput === "stdout") {
+				if (@file_put_contents("php://stdout", $line) !== strlen($line)) {
+					error_log("Could not write application log to stdout");
+				}
+				return;
+			}
 			$writeSuccess = false;
 			$writeAttempt = 0;
 			while ($writeSuccess === false) {
