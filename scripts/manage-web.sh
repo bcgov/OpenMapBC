@@ -104,7 +104,7 @@ metadata:
 spec:
   accessModes:
     - ReadWriteMany
-  storageClassName: netapp-file-extended
+  storageClassName: netapp-file-standard
   resources:
     requests:
       storage: ${CACHE_PVC_SIZE}
