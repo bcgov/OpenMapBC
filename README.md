@@ -40,7 +40,7 @@ DEFINE("APP_DEFAULT_DESCRIPTION", "A configurable and quickly deployable webmap 
 DEFINE("APP_DEFAULT_AUTHOR", "OpenMapBC Product Team");
 DEFINE("ADMIN_TOKEN_SECRET", "<unique-random-secret>");
 
-// Database connection settings
+// SQL Server Database connection settings
 DEFINE("DB_HOST", "<sql-server-hostname>");
 DEFINE("DB_PORT", 1433);
 DEFINE("DB_NAME", "<database-name>");
