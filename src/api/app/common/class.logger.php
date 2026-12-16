@@ -3,14 +3,15 @@ class logger {
 	/**
 	 * Class variables
 	 */
-	private $logFolder;
-	private $logFile;
-	private $logOutput;
-	private $logName;
-	private $logLevel; // One of [INFO, WARN, ERROR]
+	private $logOutput; // Either "file" or "stdout"
+	private $logFolder; // Path to the folder containing log files - only used if logOutput is "file"
+	private $logFile; // Full path to the log file - only used if logOutput is "file"
+	private $logName; // Name of the log file (without extension) - only used if logOutput is "file"
+	private $logLevel; // One of ["INFO", "WARN", "ERROR"]
 	private $severityLevels = array("INFO", "WARN", "ERROR");
-	private $requestGUID;
-	private $startTimestamp;
+	private $logCategory = "OMBC-LOG"; // Category for log entries to make them easily identifiable (ideal for stdout)
+	private $requestGUID; // Unique identifier for the request
+	private $startTimestamp; // Timestamp when the request started
 	
 	/**
 	 * Function: __construct
@@ -19,8 +20,10 @@ class logger {
 	 * Constructor
 	 */	
 	function __construct($name) {
-		// Set the log output, level, and name
+		// Determine the log output (file or stdout)
 		$this->logOutput = defined("LOG_OUTPUT") ? LOG_OUTPUT : "file";
+		
+		// Determine the log level
 		if (!in_array($this->logOutput, array("file", "stdout"), true)) throw new RuntimeException("Invalid LOG_OUTPUT");
 		$this->logLevel = strtoupper(LOG_LEVEL);
 		$this->logName = $name;
@@ -36,12 +39,12 @@ class logger {
 		}
 		
 		// Define the request GUID
-		$this->requestGUID = substr(md5($this->getIP() . microtime(true)), 0, 10);
+		$this->requestGUID = substr(md5(getClientIP() . microtime(true)), 0, 10);
 		
 		// Define the start timestamp
 		$this->startTimestamp = microtime(true);
 		
-		// Add log entry
+		// Add log entry for request start
 		$this->info("Request started");
 	}
 	
@@ -52,35 +55,10 @@ class logger {
 	 * Destructor
 	 */
 	function __destruct() {
+		// Add log entry for request completion with duration
 		$this->info("Request completed.  Duration: " . round((microtime(true) - $this->startTimestamp), 3) . " seconds");
 	}
 
-	/**
-	 * Function: getIP
-	 * @param () none
-	 * @return (string) client IP address
-	 * Function to return IP address of client
-	 */	
-	function getIP() {	
-		if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
-			return $_SERVER['HTTP_CLIENT_IP'];
-		} elseif (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-			return $_SERVER['HTTP_X_FORWARDED_FOR'];
-		} elseif (!empty($_SERVER['HTTP_X_FORWARDED'])) {
-			return $_SERVER['HTTP_X_FORWARDED'];
-		} elseif (!empty($_SERVER['HTTP_X_CLUSTER_CLIENT_IP'])) {
-			return $_SERVER['HTTP_X_CLUSTER_CLIENT_IP'];
-		} elseif (!empty($_SERVER['HTTP_FORWARDED_FOR'])) {
-			return $_SERVER['HTTP_FORWARDED_FOR'];
-		} elseif (!empty($_SERVER['HTTP_FORWARDED'])) {
-			return $_SERVER['HTTP_FORWARDED'];
-		} elseif (!empty($_SERVER['REMOTE_ADDR'])) {
-			return $_SERVER['REMOTE_ADDR'];
-		} else {
-			return "?";
-		}
-	}
-	
 	/**
 	 * Function: getUrl
 	 * @param () none
@@ -135,11 +113,19 @@ class logger {
 	 * Function to write a line to the log file
 	 */	
 	function writeLogEntry($severity, $message) {
+		// Determine if the severity level warrants logging based on the current log level
 		$severityIndex = array_search($severity, $this->severityLevels);
+		
+		// If the severity level is not recognized, do not log
+		if ($severityIndex === false) return;
+
+		// If the current log level is not recognized, do not log
 		$logIndex = array_search($this->logLevel, $this->severityLevels);
 		if ($severityIndex >= $logIndex) {
+			// Compose the log line
 			$line = implode (" - ", [
-				$this->getIP(), 
+				$this->logCategory,
+				getClientIP(), 
 				$this->getTimestamp(),
 				$this->requestGUID,
 				$this->getRequestType(), 
@@ -147,12 +133,21 @@ class logger {
 				$severity, 
 				$message
 			]) . PHP_EOL;
+
+			// Write the log line to the appropriate output (stdout or file)
 			if ($this->logOutput === "stdout") {
 				if (@file_put_contents("php://stdout", $line) !== strlen($line)) {
 					error_log("Could not write application log to stdout");
 				}
 				return;
 			}
+
+			// If log output is set to "file", ensure the log folder exists
+			if ($this->logOutput === "file" && !is_dir(dirname($this->logFile))) {
+				mkdir(dirname($this->logFile), 0777, true);
+			}
+
+			// Attempt to write the log line to the file with retries
 			$writeSuccess = false;
 			$writeAttempt = 0;
 			while ($writeSuccess === false) {

@@ -107,7 +107,7 @@ class BasemapSwitcher {
 		// Reverse the list of basemap layers to match the order shown in the Layers plugin
 		baselayers.reverse(); 
 
-		var iconSrc = '<img src="./application/img/basemaps/icon.svg" width="20" height="20">';
+		var iconSrc = '<img src="./application/plugins/BasemapSwitcher/img/basemapswitcher.svg" width="24" height="24" alt="">';
 		
 		var button = document.createElement('button');
 		button.innerHTML = iconSrc;

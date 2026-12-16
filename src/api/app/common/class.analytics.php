@@ -5,12 +5,10 @@ class analytics {
 	 */
 	private $dbRW;
 	private $appRealm;
-	private $cacheDir; // Directory for caching rate limit and analytics token files
-	private $cacheMaxIdleSeconds = 1200; // 20 minutes - maximum idle time for cache before considered stale
 	private $maxEventsPerRequest = 10; // Maximum number of events allowed per request
 	private static $maxMetaLength = 4000; // Maximum length of metadata per event
-	private static $maxTokenRequestsPerMinutePerIp = 120; // Maximum number of token requests allowed per minute per IP; clients renew a token every five minutes per tab
-	private static $maxRecordRequestsPerMinutePerIp = 60; // Maximum number of record requests allowed per minute per IP; legitimate clients flush ~4 times/min/tab
+	private static $maxTokenRequestsPerMinutePerSession = 120; // Clients renew a token every five minutes per tab
+	private static $maxRecordRequestsPerMinutePerSession = 60; // Legitimate clients flush ~4 times/min/tab
 	private static $tokenTtlSeconds = 360; // Token time-to-live in seconds
 
 	/**
@@ -20,9 +18,6 @@ class analytics {
 	 * Constructor
 	 */
 	function __construct($appRealm) {
-		// Initialize the cache directory for rate limiting and analytics tokens
-		$this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "analytics" . DIRECTORY_SEPARATOR;
-
 		// Trim and validate the app realm
 		$this->appRealm = trim((string)$appRealm);
 		if ($this->appRealm === "") exitWithError(500, "APP_REALM is not configured");
@@ -99,10 +94,10 @@ class analytics {
 	 * Function that returns a freshly issued analytics token as JSON
 	 */
 	public function respondWithToken() {
-		// Enforce IP-based rate limit for token requests
-		self::enforceIpRateLimit("token", self::$maxTokenRequestsPerMinutePerIp);
+		// Enforce a per-session rate limit for token requests
+		self::enforceSessionRateLimit("token", self::$maxTokenRequestsPerMinutePerSession);
 
-		// Respond with a newly generated token as JSON
+		// Respond with a newly issued analytics token as JSON
 		exitWithJson(array("token" => $this->generateToken()));
 	}
 
@@ -215,79 +210,35 @@ class analytics {
 	}
 
 	/**
-	 * Function: enforceIpRateLimit
+	 * Function: enforceSessionRateLimit
 	 * @param (string) $scope - distinguishes independent counters per endpoint (e.g. "token" vs "record")
-	 * @param (integer) $limit - max requests allowed per IP per minute for this scope
-	 * @return () nothing - exits with 429 if the client IP has exceeded the allowed request rate
-	 * Function that caps requests per IP using a file-backed counter. Uses flock() so concurrent
-	 * requests from the same IP can't race past the check (read-then-write is otherwise not atomic).
+	 * @param (integer) $limit - max requests allowed per session per minute for this scope
+	 * @return () nothing - exits with 429 if the session has exceeded the allowed request rate
+	 * Function that caps requests per PHP session using rolling timestamp counters.
 	 */
-	private function enforceIpRateLimit($scope, $limit) {
-		// Get the client's IP address, defaulting to "unknown" if not available
-		$ip = getClientIP();
+	private function enforceSessionRateLimit($scope, $limit) {
+		if (session_status() !== PHP_SESSION_ACTIVE) session_start();
 
-		// Ensure the cache directory exists, fail open if it can't be created
-		if (!is_dir($this->cacheDir) && !@mkdir($this->cacheDir, 0700) && !is_dir($this->cacheDir)) return; // fail open rather than block legitimate traffic
-		
-		// Acquire a lock on the cache directory to prevent concurrent modifications
-		$directoryLock = openCacheDirectoryLock($this->cacheDir);
-		if ($directoryLock === false) return;
-		
-		// Try to ensure the directory lock is released properly
-		try {
-			// Perform garbage collection on idle rate limit files in the analytics cache directory
-			// matching the cache key pattern of "RATE_" prefixed files
-			garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/^RATE_.*/', $directoryLock);
-			if (!flock($directoryLock, LOCK_SH)) {
-				logWarn("Could not lock analytics cache directory");
-				return;
-			}
-
-			// Open the rate limit file for this IP and scope, creating it if it doesn't exist
-			try {
-				$cacheFile = $this->cacheDir . DIRECTORY_SEPARATOR . "RATE_" . $scope . "_" . md5($ip);
-				$handle = @fopen($cacheFile, "c+");
-				if ($handle === false) {
-					logWarn("Could not open analytics rate limit file");
-					return;
-				}
-				try {
-					if (!flock($handle, LOCK_EX)) {
-						logWarn("Could not lock analytics rate limit file");
-						return;
-					}
-
-					$now = time();
-					$contents = stream_get_contents($handle);
-					$timestamps = json_decode((string)$contents, true);
-					if (!is_array($timestamps)) $timestamps = array();
-					$timestamps = array_values(array_filter($timestamps, function($timestamp) use ($now) { return ($now - $timestamp) < 60; }));
-
-					$limitExceeded = count($timestamps) >= $limit;
-					if (!$limitExceeded) {
-						$timestamps[] = $now;
-						ftruncate($handle, 0);
-						rewind($handle);
-						fwrite($handle, json_encode($timestamps));
-						fflush($handle);
-					}
-					flock($handle, LOCK_UN);
-				} finally {
-					fclose($handle);
-				}
-			} finally {
-				flock($directoryLock, LOCK_UN);
-			}
-		} finally {
-			fclose($directoryLock);
+		$now = time();
+		if (!isset($_SESSION["analyticsRateLimit"]) || !is_array($_SESSION["analyticsRateLimit"])) {
+			$_SESSION["analyticsRateLimit"] = array();
 		}
+		$timestamps = isset($_SESSION["analyticsRateLimit"][$scope]) && is_array($_SESSION["analyticsRateLimit"][$scope])
+			? $_SESSION["analyticsRateLimit"][$scope]
+			: array();
+		$timestamps = array_values(array_filter($timestamps, function($timestamp) use ($now) {
+			return is_int($timestamp) && $timestamp <= $now && ($now - $timestamp) < 60;
+		}));
 
-		// If the rate limit was exceeded, send a Retry-After header and exit with an error
-		if ($limitExceeded) {
+		if (count($timestamps) >= $limit) {
+			$_SESSION["analyticsRateLimit"][$scope] = $timestamps;
 			$retryAfter = max(1, 60 - ($now - min($timestamps)));
 			header("Retry-After: " . $retryAfter);
 			exitWithError(429, "Too many analytics requests");
 		}
+
+		$timestamps[] = $now;
+		$_SESSION["analyticsRateLimit"][$scope] = $timestamps;
 	}
 
 	/**
@@ -299,31 +250,45 @@ class analytics {
 	 * can change the geometry type. Malformed WKT still fails during construction.
 	 */
 	function recordEvents($rawPostData) {
+		// Decode the raw POST data as JSON
 		$payload = json_decode((string)$rawPostData);
+		
+		// Ensure payload is an object with an events array
 		if (json_last_error() !== JSON_ERROR_NONE || !is_object($payload) || !isset($payload->events) || !is_array($payload->events)) {
 			exitWithError(400, "Invalid analytics payload");
 		}
+
+		// Validate the analytics token
 		if (!$this->isTokenValid(isset($payload->token) ? $payload->token : null)) {
 			exitWithError(401, "Invalid or expired analytics token");
 		}
-		self::enforceIpRateLimit("record", self::$maxRecordRequestsPerMinutePerIp);
+		
+		// Enforce session rate limit for recording events
+		self::enforceSessionRateLimit("record", self::$maxRecordRequestsPerMinutePerSession);
 
+		// Limit the number of events processed per request
 		$events = array_slice($payload->events, 0, $this->maxEventsPerRequest);
+		
+		// Check if the user agent is a bot and reject if so
 		$userAgent = isset($_SERVER["HTTP_USER_AGENT"]) ? substr($_SERVER["HTTP_USER_AGENT"], 0, 500) : null;
 		if ($this->isBotUserAgent($userAgent)) {
 			exitWithJson(array("received" => count($events), "inserted" => 0, "rejected" => "bot_user_agent"));
 		}
 
+		// Parse the user agent for browser and OS information
 		$userAgentInfo = $this->parseUserAgent($userAgent);
 
+		// Initialize the database connection for read/write operations
 		$this->dbRW = new database("RW");
 
+		// Prepare the SQL statement for inserting analytics events
 		$insertSql = "
 			INSERT INTO ANALYTICS
 				(APP_REALM, CONFIG_NAME, SESSION_ID, CATEGORY, ACTION, LABEL, META, GEOMETRY, USER_AGENT, BROWSER, OPERATING_SYSTEM)
 			VALUES (?, ?, ?, ?, ?, ?, ?, geometry::STGeomFromText(?, 4326).MakeValid(), ?, ?, ?)
 		";
 
+		// Iterate over each event and insert it into the database
 		$insertedCount = 0;
 		foreach ($events as $event) {
 			if (!is_object($event)) continue;
@@ -344,6 +309,7 @@ class analytics {
 
 		$this->dbRW->disconnect();
 
+		// Return the result as JSON
 		exitWithJson(array("received" => count($events), "inserted" => $insertedCount));
 	}
 

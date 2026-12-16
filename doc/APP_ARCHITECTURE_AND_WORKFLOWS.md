@@ -445,8 +445,8 @@ sequenceDiagram
 ## 11) Security and reliability notes
 
 - Domain checks in client-side environment helper gate valid hostnames for app runtime.
-- Analytics endpoints rate-limit token and event requests per `REMOTE_ADDR`.
-- Analytics tokens renew every five minutes and expire after six minutes. Rolling 60-second limits allow 120 token requests and 60 event POSTs; analytics 429 responses include a `Retry-After` delay in seconds.
+- Analytics endpoints rate-limit token and event requests per PHP session. Rolling 60-second limits allow 120 token requests and 60 event POSTs; analytics 429 responses include a `Retry-After` delay in seconds. These session-scoped limits do not replace gateway/IP rate limiting because clients can create multiple sessions.
+- Analytics tokens renew every five minutes and expire after six minutes.
 - Proxy endpoints enforce source allowlisting via server-side config and can cache responses.
 - Local state/version checks reduce stale client-state issues after deployments.
 
