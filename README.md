@@ -82,9 +82,14 @@ bash scripts/manage-web.sh remove
 
 The deployment resources are named `openmapbc-web`. The deployment script
 builds from the remote repository's `main` branch, not local uncommitted
-changes. It creates a CPU autoscaler with 2 to 5 pods. Removal deletes the
-deployment resources but leaves the configuration Secret and database in
-place. Rollback changes the deployed image, not the Secret or database.
+changes. It creates a CPU autoscaler with 3 to 5 pods and a 10 GiB
+`openmapbc-web-configuration` ReadWriteMany PVC using the
+`netapp-file-standard` storage class. Each web pod mounts that claim read-only
+at `/var/www/html/configuration`. Populate the claim separately with files
+readable by the web pods; it is distinct from the configuration Secret.
+Removal deletes the deployment resources but leaves the PVCs, configuration
+Secret, and database in place. Rollback changes the deployed image, not the
+PVCs, Secret, or database.
 
 ## Documentation
 

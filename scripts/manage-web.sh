@@ -12,6 +12,9 @@ REPO="https://github.com/bcgov/OpenMapBC.git"
 BRANCH="main"
 DOCKERFILE="compose/web/Dockerfile"
 CONFIG_SECRET="openmapbc-web-conf"
+CONFIGURATION_PVC="${APP}-configuration"
+CONFIGURATION_PVC_SIZE="5Gi"
+CONFIGURATION_MOUNT_PATH="/var/www/html/configuration"
 CACHE_PVC="${APP}-cache"
 CACHE_PVC_SIZE="10Gi"
 CACHE_MOUNT_PATH="/var/cache/ombc"
@@ -87,6 +90,28 @@ if ! oc get secret "${CONFIG_SECRET}" >/dev/null 2>&1; then
     echo "Create the configuration Secret before deploying."
     exit 1
 fi
+
+# --------------------------------------------------
+# Create shared configuration PVC
+# --------------------------------------------------
+
+echo ">>> Creating/updating shared configuration PVC..."
+
+oc apply -f - <<EOF
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ${CONFIGURATION_PVC}
+  labels:
+    app: ${APP}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: netapp-file-standard
+  resources:
+    requests:
+      storage: ${CONFIGURATION_PVC_SIZE}
+EOF
 
 # --------------------------------------------------
 # Create shared cache PVC
@@ -269,6 +294,9 @@ spec:
             - name: app-config
               mountPath: /opt/app/config
               readOnly: true
+            - name: app-configuration
+              mountPath: ${CONFIGURATION_MOUNT_PATH}
+              readOnly: true
             - name: app-cache
               mountPath: ${CACHE_MOUNT_PATH}
           resources:
@@ -282,6 +310,9 @@ spec:
         - name: app-config
           secret:
             secretName: ${CONFIG_SECRET}
+        - name: app-configuration
+          persistentVolumeClaim:
+            claimName: ${CONFIGURATION_PVC}
         - name: app-cache
           persistentVolumeClaim:
             claimName: ${CACHE_PVC}
