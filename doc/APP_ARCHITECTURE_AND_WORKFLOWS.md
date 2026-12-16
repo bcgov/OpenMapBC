@@ -161,20 +161,42 @@ sequenceDiagram
 
 - internal/api/app/common/class.proxy.php
   - API proxy with realm-scoped configuration, allowlist-based routing, and caching.
-  - Stores proxy configuration in `OMBC_PROXY_CACHE/_PROXY_CONFIG_<realm>.json`
+  - Stores proxy configuration in `proxy/_PROXY_CONFIG_<realm>.json`
     under the PHP temporary directory. Realm names must contain only letters,
     digits, underscores, or hyphens, and be at most 100 characters. Cached
-    configuration is checked against the deployment and database identity.
+    configuration is checked against the deployment and database identity and
+    has a five-minute lifetime. Cache reads do not take an exclusive lock; a
+    miss uses a temporary marker, rechecks, fetches from the database, and
+    atomically replaces the cache file.
+  - Upstream responses are cached by proxy configuration and source URL for the
+    configured cache duration. Cache hits do not take a per-resource lock. A
+    miss creates a temporary marker, rechecks the cache, fetches the upstream
+    response once, atomically writes it, then removes the marker. Both proxy
+    caches reclaim markers older than 60 seconds only if no process holds their
+    `flock`. The shared cache filesystem must support cross-pod exclusive file
+    creation, `flock`, and same-directory atomic rename. A single directory lock
+    file remains for garbage-collection coordination. All pods must access the
+    private cache directory with a compatible effective UID.
 
 - internal/api/app/common/class.configuration-resource.php
   - Serves configuration resources from the local configuration directory first;
     if the file is absent, reads the newest active version from the realm-scoped
     `RESOURCE` table.
-  - Caches decoded database content in `OMBC_RESOURCE_CACHE` under the PHP
+  - Caches decoded database content in `resource` under the PHP
     temporary directory, up to 50 MiB per resource. Cache keys include the
-    deployment and database identity. Each request checks the active `RESOURCE_ID` and `VERSION`
-    before using cached content. Cache hits update the last-used time; entries
-    unused for seven days are eligible for opportunistic cleanup.
+    deployment and database identity plus the active `RESOURCE_ID` and `VERSION`,
+    so each immutable version has its own cache file. Each request checks the
+    active version before using its cache entry. Cache hits update the last-used
+    time; entries unused for seven days are eligible for opportunistic cleanup.
+    Cache hits do not take a per-resource lock. On a miss, requests take an
+    exclusive-create marker for that version. Other requests wait for the marker
+    to disappear; the creator rechecks the cache, then fetches and atomically
+    writes the resource if it is still missing. The marker is removed after the
+    fill; markers older than 60 seconds are reclaimed only if no process holds
+    their `flock`. The shared cache filesystem must support cross-pod exclusive
+    file creation, `flock`, and same-directory atomic rename. All pods must also
+    access the private cache directory with a compatible effective UID. A single
+    directory lock file remains for garbage-collection coordination.
     Resource content must not be changed in place without creating a new version.
     The `Content-Source` response header reports `Disk`, `Database`, or
     `Database (cached)` according to where the content was read.

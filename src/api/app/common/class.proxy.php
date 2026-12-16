@@ -384,9 +384,21 @@ class proxy {
 
 		// Check if the cache file exists and is still valid
 		if (file_exists($cacheFileName)) {
-			if (time() - filemtime($cacheFileName) >= $this->proxyConfig->maxCacheAgeSeconds) return false;
+			// Check if the cache file is still valid based on its modification time
+			$cacheFileModified = filemtime($cacheFileName);
+			if ($cacheFileModified === false) return false;
+			
+			// Calculate the remaining cache age for the cache file
+			$now = time();
+			$cacheAge = max(0, $now - $cacheFileModified);
+			$remainingCacheAge = $this->proxyConfig->maxCacheAgeSeconds - $cacheAge;
+			if ($remainingCacheAge <= 0) return false;
+			
+			// Read the cached content from the cache file
 			$content = @file_get_contents($cacheFileName);
 			if ($content === false) return false;
+			
+			// Define the response object to hold the cached content and metadata
 			$response = new stdClass();
 			$response->content = $content;
 
@@ -394,9 +406,9 @@ class proxy {
 			$finfo = finfo_open(FILEINFO_MIME_TYPE);
 			$response->contentType = finfo_file($finfo, $cacheFileName);
 			$response->contentSource = "Cache";
-			$response->contentMaxAge = $this->proxyConfig->maxCacheAgeSeconds;
-			$response->contentExpires = time() + ($this->proxyConfig->maxCacheAgeSeconds - (time() - filemtime($cacheFileName)));
-			$response->contentLastModified = filemtime($cacheFileName);
+			$response->contentMaxAge = $remainingCacheAge;
+			$response->contentExpires = $now + $remainingCacheAge;
+			$response->contentLastModified = $cacheFileModified;
 			
 			// Return the cached response object containing the content and metadata
 			return $response;

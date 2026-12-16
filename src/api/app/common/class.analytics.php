@@ -6,6 +6,7 @@ class analytics {
 	private $dbRW;
 	private $appRealm;
 	private $cacheDir; // Directory for caching rate limit and analytics token files
+	private $cacheMaxIdleSeconds = 1200; // 20 minutes - maximum idle time for cache before considered stale
 	private $maxEventsPerRequest = 10; // Maximum number of events allowed per request
 	private static $maxMetaLength = 4000; // Maximum length of metadata per event
 	private static $maxTokenRequestsPerMinutePerIp = 120; // Maximum number of token requests allowed per minute per IP; clients renew a token every five minutes per tab
@@ -220,11 +221,6 @@ class analytics {
 	 * @return () nothing - exits with 429 if the client IP has exceeded the allowed request rate
 	 * Function that caps requests per IP using a file-backed counter. Uses flock() so concurrent
 	 * requests from the same IP can't race past the check (read-then-write is otherwise not atomic).
-	 * 
-	 * !!! IMPORTANT !!!
-	 * This is not ideal when moving to multiple pods because each pod will have its own local file system, leading 
-	 * to inconsistent rate limiting across pods.
-	 * 
 	 */
 	private function enforceIpRateLimit($scope, $limit) {
 		// Get the client's IP address, defaulting to "unknown" if not available
@@ -233,14 +229,21 @@ class analytics {
 		// Ensure the cache directory exists, fail open if it can't be created
 		if (!is_dir($this->cacheDir) && !@mkdir($this->cacheDir, 0700) && !is_dir($this->cacheDir)) return; // fail open rather than block legitimate traffic
 		
+		// Acquire a lock on the cache directory to prevent concurrent modifications
 		$directoryLock = openCacheDirectoryLock($this->cacheDir);
 		if ($directoryLock === false) return;
+		
+		// Try to ensure the directory lock is released properly
 		try {
-			garbageCollector($this->cacheDir, 300, '/^RATE_.*/', $directoryLock);
+			// Perform garbage collection on idle rate limit files in the analytics cache directory
+			// matching the cache key pattern of "RATE_" prefixed files
+			garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/^RATE_.*/', $directoryLock);
 			if (!flock($directoryLock, LOCK_SH)) {
 				logWarn("Could not lock analytics cache directory");
 				return;
 			}
+
+			// Open the rate limit file for this IP and scope, creating it if it doesn't exist
 			try {
 				$cacheFile = $this->cacheDir . DIRECTORY_SEPARATOR . "RATE_" . $scope . "_" . md5($ip);
 				$handle = @fopen($cacheFile, "c+");

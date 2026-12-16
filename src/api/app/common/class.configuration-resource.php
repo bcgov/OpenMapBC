@@ -135,6 +135,7 @@ class configurationResource {
 	 * Function to open the cache directory and select the active version's cache file
 	 */
 	private function openCache($record) {
+		// Ensure the parent directory of the cache is not a symbolic link
 		if (is_link(dirname($this->cacheDir))) {
 			logWarn("Resource cache parent directory is a symbolic link");
 			return false;
@@ -205,11 +206,17 @@ class configurationResource {
 	 * Function to release the directory lock and optionally collect idle cache files
 	 */
 	private function closeCacheDirectory($collect) {
+		// Check if the cache directory lock is a valid resource before attempting to release it
 		if (!is_resource($this->cacheDirLock)) return;
+
+		// Release the shared lock on the cache directory before closing it
 		flock($this->cacheDirLock, LOCK_UN);
-		if ($collect && mt_rand(1, 100) === 1) {
-			garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/\A[a-f0-9]{64}(?:\.lock)?\z/', $this->cacheDirLock);
-		}
+		
+		// Perform garbage collection on idle cache files in the resource cache directory (only files 
+		// matching the cache key pattern of 64-character SHA-256 hashes with optional ".lock" suffix)
+		garbageCollector($this->cacheDir, $this->cacheMaxIdleSeconds, '/\A[a-f0-9]{64}(?:\.lock)?\z/', $this->cacheDirLock);
+
+		// Close the cache directory lock after garbage collection
 		fclose($this->cacheDirLock);
 		$this->cacheDirLock = null;
 	}
@@ -274,7 +281,10 @@ class configurationResource {
 	 * Function to cache resource content with its version and integrity metadata
 	 */
 	private function writeCache($record, $content) {
+		// Skip caching if the content exceeds the maximum allowed cache size
 		if (strlen($content) > $this->cacheMaxBytes) return;
+		
+		// Prepare the cache file header with metadata
 		$header = json_encode(array(
 			"id" => (string)$record["RESOURCE_ID"],
 			"version" => (string)$record["VERSION"],
@@ -282,18 +292,21 @@ class configurationResource {
 			"hash" => hash("sha256", $content)
 		)) . "\n";
 
+		// Ensure the cache directory exists and is writable
 		$directory = realpath(dirname($this->cacheFilePath));
 		if ($directory === false || !is_writable($directory)) {
 			logWarn("Resource cache directory is not writable: " . dirname($this->cacheFilePath));
 			return;
 		}
 
+		// Determine the temporary file name for writing the cache content
 		$tempFileName = @tempnam($directory, "resource_");
 		if ($tempFileName === false) {
 			logWarn("Could not create temporary resource cache file in: " . $directory);
 			return;
 		}
 
+		// Verify that the temporary file is within the cache directory and secure it
 		if (realpath(dirname($tempFileName)) !== $directory) {
 			$error = "Temporary resource cache file was created outside the cache directory";
 		} elseif (!@chmod($tempFileName, 0600)) {
@@ -308,6 +321,7 @@ class configurationResource {
 			return;
 		}
 
+		// If an error occurred, attempt to remove the temporary file and log the error
 		if (!@unlink($tempFileName)) logWarn("Could not remove temporary resource cache file: " . $tempFileName);
 		logWarn($error . ": " . $this->cacheFilePath);
 	}
@@ -321,12 +335,14 @@ class configurationResource {
 	function getResource() {
 		// Check if the requested resource exists on disk (return it if it does)
 		if ($this->configurationRoot !== false) {
+			// Construct the disk path for the requested app within the configuration root
 			$diskAppPath = $this->configurationRoot . DIRECTORY_SEPARATOR . str_replace("/", DIRECTORY_SEPARATOR, $this->appName);
 			if (is_link($diskAppPath)) exitWithError(400, "Invalid resource path");
 			$appRoot = realpath($diskAppPath);
 			$configPrefix = rtrim($this->configurationRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
 			if ($appRoot !== false && strncasecmp($appRoot, $configPrefix, strlen($configPrefix)) !== 0) exitWithError(400, "Invalid resource path");
-
+			
+			// Ensure the resolved app root is within the configuration root to prevent directory traversal attacks
 			$diskPath = $diskAppPath . DIRECTORY_SEPARATOR . str_replace("/", DIRECTORY_SEPARATOR, $this->resourcePath);
 			$pathParts = explode("/", $this->resourcePath);
 			$pathCursor = $diskAppPath;
@@ -334,6 +350,8 @@ class configurationResource {
 				$pathCursor .= DIRECTORY_SEPARATOR . $pathPart;
 				if (is_link($pathCursor)) exitWithError(400, "Invalid resource path");
 			}
+
+			// Resolve the full disk path for the requested resource and ensure it is within the app root
 			$resolvedPath = realpath($diskPath);
 			$appPrefix = ($appRoot !== false) ? rtrim($appRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR : "";
 			if ($resolvedPath !== false && $appPrefix !== "" && strncasecmp($resolvedPath, $appPrefix, strlen($appPrefix)) !== 0) exitWithError(400, "Invalid resource path");

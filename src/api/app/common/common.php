@@ -167,15 +167,15 @@ function closeCacheFillLock($lockPath, $handle) {
 /**
  * Function: garbageCollector
  * @param (string) $directory
- * @param (integer) $maxCacheAge
+ * @param (integer) $maxCacheAge - measured in seconds
  * @param (string) $filePattern
  * @param (resource|null) $directoryLock
  * @return () nothing
  * Function to remove up to two old cache files, optionally coordinating with readers
  */
 function garbageCollector($directory, $maxCacheAge, $filePattern, $directoryLock = null) {
-	// Only run the garbage collector 33% of the time it is invoked to keep it cheap
-	if (random_int(1, 3) !== 1) return;
+	// Only run the garbage collector 50% of the time it is invoked to keep it cheap
+	if (random_int(1, 2) !== 1) return;
 
 	// Attempt to acquire an exclusive lock on the directory if a lock resource is provided
 	if ($directoryLock !== null && !flock($directoryLock, LOCK_EX | LOCK_NB)) return;
@@ -222,8 +222,8 @@ function garbageCollector($directory, $maxCacheAge, $filePattern, $directoryLock
 			// Increment the count of removed files
 			$removed++;
 
-			// Stop after removing two old cache files
-			if ($removed >= 2) break;
+			// Stop after removing 4 old cache files
+			if ($removed >= 4) break;
 		}
 
 	// Finish up
