@@ -68,6 +68,14 @@
     background: rgba(220, 100, 0, 0.9);
     transition: none;
   }
+  /* Let clicks reach the colour picker through its icon. */
+  #le-markup-toolbar .le-markup-btn[data-action="Colour"]::before {
+    content: "";
+    width: 24px;
+    height: 24px;
+    background: url("application/plugins/Markup/img/colour-picker.svg") center / contain no-repeat;
+    pointer-events: none;
+  }
   .le-markup-btn-grp .le-markup-btn:first-child {
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;

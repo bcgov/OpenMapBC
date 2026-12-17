@@ -336,7 +336,7 @@ class proxy {
 		// Set cURL options for the request
 		curl_setopt_array($ch, [
 			CURLOPT_RETURNTRANSFER => true,
-			CURLOPT_FOLLOWLOCATION => true,
+			CURLOPT_FOLLOWLOCATION => false,
 			CURLOPT_SSL_VERIFYPEER => false,
 			CURLOPT_SSL_VERIFYHOST => 0,
 			CURLOPT_USERAGENT => "OpenMapBC/2.X",
@@ -359,7 +359,8 @@ class proxy {
 			$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 			$contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
 			if ($httpCode < 200 || $httpCode >= 300) {
-				exitWithError($httpCode, "Error from upstream service: " . $content);
+				logError("Error from upstream service: " . $content);
+				exitWithError($httpCode, "Error from upstream service");
 			}
 		}
 		curl_close($ch);

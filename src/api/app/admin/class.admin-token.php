@@ -3,7 +3,7 @@ class adminToken {
 	/**
 	 * Class variables
 	 */
-	private static $ttlSeconds = 28800; // 8 hours
+	private static $ttlSeconds = 3600; // 1 hour
 
 	/**
 	 * Function: __construct

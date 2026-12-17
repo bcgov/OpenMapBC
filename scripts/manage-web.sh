@@ -385,6 +385,7 @@ metadata:
     app: ${APP}
   annotations:
     haproxy.router.openshift.io/disable_cookies: "true"
+    haproxy.router.openshift.io/balance: roundrobin
 spec:
   host: ${SERVICE_HOSTNAME}
   to:

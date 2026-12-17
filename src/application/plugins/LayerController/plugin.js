@@ -628,6 +628,7 @@ class LayerController {
 			type: "overlay",
 			visible: true,
 			withCredentials: selectedLayer.withCredentials,
+			layerAdderDescriptor: this.getPersistableLayerDescriptor(selectedLayer),
 			source: new ol.source.ImageWMS({
 				url: selectedLayer.sourceUrl,
 				// Request CORS-enabled imagery so displayed WMS layers can also be exported.
@@ -683,6 +684,8 @@ class LayerController {
 		descriptor.wfsSrsName = selectedLayer.wfsSrsName;
 		descriptor.wfsOutputFormat = selectedLayer.wfsOutputFormat;
 		descriptor.arcgisQuery = selectedLayer.arcgisQuery;
+		descriptor.MinScaleDenominator = selectedLayer.MinScaleDenominator;
+		descriptor.MaxScaleDenominator = selectedLayer.MaxScaleDenominator;
 		if (typeof selectedLayer.selectedStyle === "string") descriptor.selectedStyle = selectedLayer.selectedStyle;
 
 		if (!descriptor.Title || !descriptor.sourceUrl) return null;
@@ -2758,6 +2761,57 @@ class LayerController {
 		app.map.getView().fit(extent, { duration: 700, maxZoom: 18 });
 	}
 
+	// Recognize URL-added, configured, and clustered WFS overlays.
+	isWFSOverlayLayer(layer) {
+		var descriptor = layer.get("layerAdderDescriptor");
+		if (descriptor && descriptor.layerAdderType === "vectorWFS") return true;
+		var source = layer.getSource();
+		if (source instanceof ol.source.Cluster) source = source.getSource();
+		if (!source) return false;
+		if (typeof source.getFormat === "function" && source.getFormat() instanceof ol.format.WFS) return true;
+		var url = source.layerUrl || (typeof source.getUrl === "function" ? source.getUrl() : null);
+		return typeof url === "string" && /(?:[?&]service=wfs(?:&|#|$)|\/wfs(?:[/?#]|$))/i.test(url);
+	}
+
+	// Change scale without moving the centre or altering the layer's visibility checkbox.
+	zoomToVisibleOverlayLayer(layerId) {
+		var layer = getLayerById(layerId);
+		if (!layer) {
+			bootbox.alert("The layer is no longer available.");
+			return;
+		}
+		var view = app.map.getView();
+		var capabilities = this.getOverlayCapabilitiesLayer(layer) || layer.get("layerAdderDescriptor") || {};
+		var minScale = Number(capabilities.MinScaleDenominator ?? layer.get("minScaleDenominator") ?? 0);
+		var maxScale = Number(capabilities.MaxScaleDenominator ?? layer.get("maxScaleDenominator") ?? 0);
+		var metersPerUnit = view.getProjection().getMetersPerUnit();
+		if (!Number.isFinite(minScale) || !Number.isFinite(maxScale) || minScale < 0 || maxScale < 0 ||
+			!Number.isFinite(metersPerUnit) || metersPerUnit <= 0) {
+			bootbox.alert("The layer's visibility scale limits are unavailable or invalid.");
+			return;
+		}
+
+		// WMS scale denominators use a standard 0.28 mm pixel, not the display scale helper.
+		// Maximum resolution and minimum zoom are exclusive in OpenLayers.
+		var insideLimit = 1 - 1e-9;
+		var minResolution = Math.max(view.getMinResolution(), layer.getMinResolution(),
+			view.getResolutionForZoom(layer.getMaxZoom()), minScale * 0.00028 / metersPerUnit);
+		var maxResolution = Math.min(view.getMaxResolution(), layer.getMaxResolution() * insideLimit,
+			Number.isFinite(layer.getMinZoom()) ? view.getResolutionForZoom(layer.getMinZoom()) * insideLimit : Infinity,
+			maxScale > 0 ? maxScale * 0.00028 / metersPerUnit * insideLimit : Infinity);
+		var currentResolution = view.getResolution();
+		var resolution = Math.max(minResolution, Math.min(currentResolution, maxResolution));
+		resolution = view.getConstrainedResolution(resolution);
+		// A snapped zoom level must also land inside the layer's visible range.
+		if (resolution < minResolution) resolution = view.getConstrainedResolution(minResolution, 1);
+		if (resolution > maxResolution) resolution = view.getConstrainedResolution(maxResolution, -1);
+		if (!Number.isFinite(resolution) || resolution < minResolution || resolution > maxResolution) {
+			bootbox.alert("This layer has no visible scale within the map's zoom limits.");
+			return;
+		}
+		if (resolution !== currentResolution) view.animate({ resolution: resolution, duration: 700 });
+	}
+
 	// Open controls for an overlay's transparency and available WMS styles.
 	openOverlayStylingWindow(layerId) {
 		var layer = getLayerById(layerId);
@@ -2884,6 +2938,14 @@ class LayerController {
 			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
 			app.plugins.LayerController.zoomToOverlayLayer(layerId);
 		});
+		if (this.isWFSOverlayLayer(layer)) {
+			clone.find(".lc-overlay-zoom-visible-menu-btn").hide();
+		} else {
+			clone.find(".lc-overlay-zoom-visible-menu-btn").click(function () {
+				var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
+				app.plugins.LayerController.zoomToVisibleOverlayLayer(layerId);
+			});
+		}
 		clone.find(".lc-overlay-styling-menu-btn").click(function () {
 			var layerId = $(this).closest(".lc-overlay-control").attr("layerId");
 			app.plugins.LayerController.openOverlayStylingWindow(layerId);

@@ -554,7 +554,6 @@ class Markup {
       recentMax: this.pcfg.colour.numberRecentColours,
       palette: this.pcfg.colour.palette,
       onColorSelected: function () {
-        this.element.css({ backgroundColor: this.color });
         updateStyle(this.color, null);
       },
     });
