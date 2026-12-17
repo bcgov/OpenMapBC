@@ -383,6 +383,8 @@ metadata:
   name: ${APP}
   labels:
     app: ${APP}
+  annotations:
+    haproxy.router.openshift.io/disable_cookies: "true"
 spec:
   host: ${SERVICE_HOSTNAME}
   to:

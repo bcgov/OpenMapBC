@@ -31,7 +31,7 @@ class proxy {
 	private $cacheDir; // The directory where proxy cache files are stored
 	private $proxyConfigCacheKey; // The unique cache key for the proxy configuration
 	private $proxyConfigCacheFileName; // The full cache file name for the proxy configuration
-	private $proxyConfigCacheFileMaxAgeSeconds = 300; // 5 minutes in seconds - maximum age for proxyconfiguration cache before reloading from database
+	private $proxyConfigCacheFileMaxAgeSeconds = 300; // 5 minutes - maximum age for proxy configuration cache before reloading from database
 	private $proxyCacheFilesMaxAgeSeconds = 1; // Extended by the longest configured cache duration for individual proxy entries
 
 	private $allProxyConfigs; // Array of all proxy configurations for the given application realm
@@ -86,12 +86,17 @@ class proxy {
 			}
 		}
 
+		// Open a lock on the cache directory to ensure safe concurrent access
 		$directoryLock = openCacheDirectoryLock($this->cacheDir);
 		$cacheLock = false;
 		$cacheLockPath = null;
+		
+		// Attempt to acquire a lock on the cache directory for safe concurrent access
 		try {
 			$this->package = false;
 			$cacheAvailable = $directoryLock !== false;
+			
+			// Perform garbage collection on the cache directory to remove old cache files
 			if ($cacheAvailable) {
 				garbageCollector($this->cacheDir, $this->proxyCacheFilesMaxAgeSeconds, '/^[0-9a-f]{64}$/', $directoryLock);
 				if (flock($directoryLock, LOCK_SH)) {
@@ -106,6 +111,7 @@ class proxy {
 				}
 			}
 
+			// If the package is not available in the cache, attempt to acquire a lock for filling the cache
 			if ($this->package === false && $cacheAvailable && $this->proxyConfig->maxCacheAgeSeconds != 0) {
 				$cacheLockPath = $this->generateCacheFilePath($url) . ".lock";
 				$cacheLock = openCacheFillLock(
@@ -164,9 +170,11 @@ class proxy {
 			exitWithError(500, "Could not create proxy configuration cache directory");
 		}
 
+		// Attempt to read the proxy configuration cache before acquiring the lock
 		$configs = $this->readProxyConfigurationCache();
 		if ($configs !== false) return $configs;
 
+		// Acquire a lock on the proxy configuration cache to safely fill it if necessary
 		$lockPath = $this->proxyConfigCacheFileName . ".lock";
 		$cacheLock = openCacheFillLock(
 			$lockPath,
@@ -192,11 +200,14 @@ class proxy {
 		sqlsrv_free_stmt($result);
 		$dbRO->disconnect();
 
+		// Close the cache-fill lock and write the cache if this request owns the lock
 		if ($cacheLock !== false) {
 			$cacheWritten = $this->writeProxyConfigurationCache($configs);
 			closeCacheFillLock($lockPath, $cacheLock);
 			if (!$cacheWritten) exitWithError(500, "Could not write proxy configuration cache");
 		}
+
+		// Return the loaded configurations to the caller
 		return $configs;
 	}
 

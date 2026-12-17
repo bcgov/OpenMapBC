@@ -47,9 +47,6 @@ include(implode(DIRECTORY_SEPARATOR,[__DIR__, "app", "admin", "class.dashboard-l
 include(implode(DIRECTORY_SEPARATOR,[__DIR__, "app", "admin", "class.notification-management.php"]));
 include(implode(DIRECTORY_SEPARATOR,[__DIR__, "app", "admin", "class.analytics-management.php"]));
 
-// Start the PHP session
-session_start();
-
 // Configuration include (pulled from the apache config file)
 $configFile = getenv("OMBC_CONFIG_FILE");
 if ($configFile !== false && file_exists($configFile)) {
@@ -111,7 +108,8 @@ $restApi->post("/analytics", function($request){
 $restApi->get("/analytics/token", function($request){
 	$analytics = new analytics(APP_REALM);	
 	$analytics->respondWithToken();
-});
+});
+
 
 /**
  * -------------------------
