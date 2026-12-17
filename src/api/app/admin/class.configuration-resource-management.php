@@ -343,51 +343,56 @@ class configurationResourceManagement {
 		if ($templateRoot === false || !is_dir($templateRoot)) exitWithError(500, "Application template directory not found");
 
 		$resourceTemplates = array();
-		
-		// Each template filename is also the resource path stored for the new application.
-		$templateFiles = array(
-			"app-config.js",
-			"app-style.css",
-			"about.html",
-			"home-tab-content.html"
-		);
-
-		// Read the content of each template file and compute its hash.
-		foreach ($templateFiles as $resourcePath) {
-			$templatePath = $templateRoot . DIRECTORY_SEPARATOR . $resourcePath;
-			if (!is_file($templatePath) || !is_readable($templatePath)) exitWithError(500, "Application template resource is unavailable");
-			$content = file_get_contents($templatePath);
-			if ($content === false) exitWithError(500, "Could not read application template resource");
-			if ($resourcePath === "app-config.js") {
-				if ($customAppConfig !== null) {
-					$content = $customAppConfig . "\n;\napp.config.title = app.config.title || {};\n" .
-						"app.config.title.desktop = \"" . $desktopTitle . "\";\n" .
-						"app.config.title.mobile = \"" . $mobileTitle . "\";\n";
-				} else {
-					$content = strtr($content, array(
-						"{{DESKTOP_TITLE}}" => $desktopTitle, 
-						"{{MOBILE_TITLE}}" => $mobileTitle, 
-						"{{CONFIG_NAME}}" => $appName
-					));
+		$foundAppConfig = false;
+		try {
+			$directory = new RecursiveDirectoryIterator($templateRoot, FilesystemIterator::SKIP_DOTS);
+			$entries = new RecursiveIteratorIterator($directory, RecursiveIteratorIterator::SELF_FIRST);
+			foreach ($entries as $entry) {
+				if ($entry->isLink()) exitWithError(500, "Application template contains a symbolic link");
+				if ($entry->isDir()) continue;
+				if (!$entry->isFile() || !$entry->isReadable()) exitWithError(500, "Application template resource is unavailable");
+				$templatePath = $entry->getPathname();
+				$resourcePath = str_replace(DIRECTORY_SEPARATOR, "/", substr($templatePath, strlen($templateRoot) + 1));
+				$resourcePath = $this->validateResourcePath($resourcePath);
+				$content = file_get_contents($templatePath);
+				if ($content === false) exitWithError(500, "Could not read application template resource");
+				if ($resourcePath === "app-config.js") {
+					$foundAppConfig = true;
+					if ($customAppConfig !== null) {
+						$content = $customAppConfig . "\n;\napp.config.title = app.config.title || {};\n" .
+							"app.config.title.desktop = \"" . $desktopTitle . "\";\n" .
+							"app.config.title.mobile = \"" . $mobileTitle . "\";\n";
+					} else {
+						$content = strtr($content, array(
+							"{{DESKTOP_TITLE}}" => $desktopTitle,
+							"{{MOBILE_TITLE}}" => $mobileTitle,
+							"{{CONFIG_NAME}}" => $appName
+						));
+					}
 				}
+				$content = configurationResource::encodeTemplateContent($content);
+				$resourceTemplates[] = array($resourcePath, $content, hash("sha256", $content));
 			}
-			$resourceTemplates[] = array($resourcePath, $content, hash("sha256", $content));
+		} catch (UnexpectedValueException $e) {
+			logError("Could not read application template directory: " . $e->getMessage());
+			exitWithError(500, "Could not read application template directory");
 		}
+		if (!$foundAppConfig) exitWithError(500, "Application template resource is unavailable");
 
-		// Build a parameterized VALUES row for every template resource.
-		$insertRows = array();
-		$insertParams = array();
-		foreach ($resourceTemplates as $resourceTemplate) {
-			$insertRows[] = "(?, ?, ?, ?, ?, 1, 1, ?, ?, ?)";
-			$insertParams = array_merge($insertParams, array(
-				$this->appRealm, $appName, $resourceTemplate[0], $resourceTemplate[1], $resourceTemplate[2],
-				$this->actorUsername, $this->actorUsername, $this->actorUsername
-			));
+		// Keep each batch below SQL Server's parameter limit.
+		foreach (array_chunk($resourceTemplates, 250) as $resourceBatch) {
+			$insertRows = array();
+			$insertParams = array();
+			foreach ($resourceBatch as $resourceTemplate) {
+				$insertRows[] = "(?, ?, ?, ?, ?, 1, 1, ?, ?, ?)";
+				$insertParams = array_merge($insertParams, array(
+					$this->appRealm, $appName, $resourceTemplate[0], $resourceTemplate[1], $resourceTemplate[2],
+					$this->actorUsername, $this->actorUsername, $this->actorUsername
+				));
+			}
+			$insertSql = "INSERT INTO RESOURCE (APP_REALM, CONFIG_NAME, PATH, DATA, HASH, VERSION, IS_ACTIVE, OWNED_BY, CREATED_BY, UPDATED_BY) VALUES " . implode(", ", $insertRows);
+			$this->dbRW->query($insertSql, $insertParams, SQLSRV_CURSOR_FORWARD);
 		}
-		
-		// Execute the batch insert for all resource templates.
-		$insertSql = "INSERT INTO RESOURCE (APP_REALM, CONFIG_NAME, PATH, DATA, HASH, VERSION, IS_ACTIVE, OWNED_BY, CREATED_BY, UPDATED_BY) VALUES " . implode(", ", $insertRows);
-		$this->dbRW->query($insertSql, $insertParams, SQLSRV_CURSOR_FORWARD);
 		
 		// Register the new application in the REGISTERED_APPLICATIONS table.
 		$registrationSql = "INSERT INTO REGISTERED_APPLICATIONS (APP_REALM, NAME, SHORT_NAME, CONFIG_NAME, ADVERTISED, DISPLAY_ORDER, ENABLED, OWNED_BY, CREATED_BY, UPDATED_BY) VALUES (?, ?, ?, ?, 0, 0, 1, ?, ?, ?)";
@@ -463,6 +468,7 @@ class configurationResourceManagement {
 			$latestContent = isset($existingRow["DATA"]) ? $existingRow["DATA"] : "";
 			if (is_resource($latestContent)) $latestContent = stream_get_contents($latestContent);
 			if ($latestContent === false || is_null($latestContent)) $latestContent = "";
+			$latestContent = configurationResource::decodeBinaryContent((string)$latestContent, $path);
 			if (!$forceNewVersion && (string)$latestContent === $content && (int)$existingRow["IS_ACTIVE"] === 1) return "unchanged";
 
 			$deactivateSql = "UPDATE RESOURCE SET IS_ACTIVE = 0 WHERE APP_REALM = ? AND CONFIG_NAME = ? AND PATH = ? AND IS_ACTIVE = 1";

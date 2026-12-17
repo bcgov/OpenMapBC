@@ -1628,6 +1628,7 @@ function isEditableResourcePath(path) {
 function showResourceVersions(appName) {
 	return apiRequest("GET", "/configuration/" + encodeURIComponent(appName) + "/resources").done(function(response) {
 		var resources = response.resources || [];
+		if ($("#resourcesModal").data("app") !== appName) $("#resourcesModal").data("directory", "");
 		$("#resourcesModal").data("app", appName);
 		$("#resourcesModal").data("resources", resources);
 		$("#resourcesModalTitle").text("Application Resources (" + appName + ")");
@@ -1644,6 +1645,24 @@ function showResourceVersions(appName) {
 }
 
 /**
+ * Function: resourceIcon
+ * @param (string) name
+ * @returns (string) decorative SVG markup
+ */
+function resourceIcon(name) {
+	var icons = {
+		folder: "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/>",
+		file: "<path d='M6 3h8l4 4v14H6z'/><path d='M14 3v5h4M9 12h6M9 16h6'/>",
+		edit: "<path d='M12 20h9M4 20l4-.8L19 8.2a2 2 0 0 0-3-3L5 16.2zM14.5 6.7l3 3'/>",
+		delete: "<path d='M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5'/>",
+		check: "<path d='m5 12 4 4L19 6'/>",
+		close: "<path d='M6 6l12 12M18 6 6 18'/>",
+		download: "<path d='M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3'/>"
+	};
+	return "<svg class='resource-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" + icons[name] + "</svg>";
+}
+
+/**
  * Function: renderResourceVersions
  * @param () none
  * @returns () nothing
@@ -1651,32 +1670,95 @@ function showResourceVersions(appName) {
  */
 function renderResourceVersions() {
 	var resources = $("#resourcesModal").data("resources") || [];
+	var currentPath = String($("#resourcesModal").data("directory") || "").replace(/\\/g, "/");
 	var hideInactive = $("#hideInactiveResourceVersions").is(":checked");
-	var visibleResources = hideInactive ? resources.filter(function(resource) { return resource.IS_ACTIVE; }) : resources;
-	var rows = visibleResources.map(function(resource) {
-		var actions = "";
-		if (resource.IS_ACTIVE) {
-			if (isEditableResourcePath(resource.PATH)) actions += "<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='edit-resource' data-path='" + escapeHtml(resource.PATH) + "' aria-label='Edit " + escapeHtml(resource.PATH) + "' title='Edit'><span class='oi oi-pencil' aria-hidden='true'></span></button>";
+	var pathPrefix = currentPath ? currentPath + "/" : "";
+	var directories = Object.create(null);
+	var files = Object.create(null);
+	resources.forEach(function(resource) {
+		var path = String(resource.PATH || "").replace(/\\/g, "/");
+		if (pathPrefix && path.indexOf(pathPrefix) !== 0) return;
+		var relativePath = pathPrefix ? path.slice(pathPrefix.length) : path;
+		var separator = relativePath.indexOf("/");
+		if (separator !== -1) {
+			var directoryName = relativePath.slice(0, separator);
+			directories[directoryName] = pathPrefix + directoryName;
 		} else {
-			actions += "<button type='button' class='btn btn-sm btn-link p-0 text-danger' data-action='delete-resource-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Delete version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Delete version'><span class='oi oi-trash' aria-hidden='true'></span></button>"
-				+ "<button type='button' class='btn btn-sm btn-link p-0 text-success' data-action='activate-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Activate version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Activate version'><span class='oi oi-check' aria-hidden='true'></span></button>";
+			if (relativePath === ".placeholder") return;
+			if (hideInactive && !resource.IS_ACTIVE) return;
+			if (!files[path]) files[path] = [];
+			files[path].push(resource);
 		}
-		actions += "<button type='button' class='btn btn-sm btn-link p-0 text-primary' data-action='download-resource' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Download version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Download'><span class='oi oi-data-transfer-download' aria-hidden='true'></span></button>";
-		return "<tr>"
-			+ "<td>" + escapeHtml(resource.PATH) + "</td>"
-			+ "<td>" + resource.VERSION + "</td>"
-			+ "<td class='text-center'>" + (resource.IS_ACTIVE
-				? "<span class='oi oi-check text-success' role='img' aria-label='Active' title='Active'></span>"
-				: "<span class='oi oi-x text-danger' role='img' aria-label='Inactive' title='Inactive'></span>") + "</td>"
-			+ "<td>" + escapeHtml(resource.OWNED_BY || "Unassigned") + "</td>"
-			+ "<td>" + escapeHtml(resource.UPDATED_BY) + "</td>"
-			+ "<td>" + escapeHtml(formatTimestamp(resource.UPDATED_ON)) + "</td>"
-			+ "<td><div class='d-flex justify-content-end gap-2'>" + actions + "</div></td>"
-		+ "</tr>";
 	});
-	$("#resourcesTableBody").html(rows.length
-		? rows.join("")
-		: "<tr><td colspan='7' class='text-muted'>" + (resources.length ? "No active resources (inactive versions hidden)" : "No resources in database") + "</td></tr>");
+
+	var entries = Object.keys(directories).map(function(name) {
+		return { isDirectory: true, name: name, path: directories[name] };
+	}).concat(Object.keys(files).map(function(path) {
+		var versions = files[path].sort(function(a, b) { return Number(b.VERSION) - Number(a.VERSION); });
+		return { isDirectory: false, name: path.split("/").pop(), path: path, versions: versions };
+	})).sort(function(a, b) {
+		return (a.isDirectory === b.isDirectory ? 0 : (a.isDirectory ? -1 : 1)) || a.name.localeCompare(b.name);
+	});
+
+	var rows = [];
+	entries.forEach(function(entry) {
+		if (entry.isDirectory) {
+			rows.push("<tr class='resource-directory-row'>"
+				+ "<td><button type='button' class='btn btn-link p-0 text-start text-decoration-none resource-name' data-action='open-resource-directory' data-path='" + escapeHtml(entry.path) + "' aria-label='Open folder " + escapeHtml(entry.path) + "'><span class='resource-folder-icon'>" + resourceIcon("folder") + "</span>" + escapeHtml(entry.name) + "</button></td>"
+				+ "<td colspan='6'></td>"
+			+ "</tr>");
+			return;
+		}
+		entry.versions.forEach(function(resource) {
+			var actions = "";
+			if (resource.IS_ACTIVE) {
+				if (isEditableResourcePath(resource.PATH)) actions += "<button type='button' class='btn btn-link p-0 text-secondary resource-action' data-action='edit-resource' data-path='" + escapeHtml(resource.PATH) + "' aria-label='Edit " + escapeHtml(resource.PATH) + "' title='Edit'>" + resourceIcon("edit") + "</button>";
+			} else {
+				actions += "<button type='button' class='btn btn-link p-0 text-danger resource-action' data-action='delete-resource-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Delete version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Delete version'>" + resourceIcon("delete") + "</button>"
+					+ "<button type='button' class='btn btn-link p-0 text-success resource-action' data-action='activate-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Activate version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Activate version'>" + resourceIcon("check") + "</button>";
+			}
+			actions += "<button type='button' class='btn btn-link p-0 text-primary resource-action' data-action='download-resource' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Download version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Download'>" + resourceIcon("download") + "</button>";
+			rows.push("<tr>"
+				+ "<td><span class='resource-name' title='" + escapeHtml(resource.PATH) + "'><span class='resource-file-icon'>" + resourceIcon("file") + "</span>" + escapeHtml(entry.name) + "</span></td>"
+				+ "<td>" + resource.VERSION + "</td>"
+				+ "<td class='text-center'>" + (resource.IS_ACTIVE
+					? "<span class='text-success' role='img' aria-label='Active' title='Active'>" + resourceIcon("check") + "</span>"
+					: "<span class='text-danger' role='img' aria-label='Inactive' title='Inactive'>" + resourceIcon("close") + "</span>") + "</td>"
+				+ "<td>" + escapeHtml(resource.OWNED_BY || "Unassigned") + "</td>"
+				+ "<td>" + escapeHtml(resource.UPDATED_BY) + "</td>"
+				+ "<td>" + escapeHtml(formatTimestamp(resource.UPDATED_ON)) + "</td>"
+				+ "<td><div class='d-flex justify-content-end gap-2'>" + actions + "</div></td>"
+			+ "</tr>");
+		});
+	});
+	var hasResourcesInFolder = resources.some(function(resource) {
+		var path = String(resource.PATH || "").replace(/\\/g, "/");
+		return path.split("/").pop() !== ".placeholder" && (currentPath ? path.indexOf(pathPrefix) === 0 : true);
+	});
+	var emptyMessage = hasResourcesInFolder && hideInactive
+		? "No active resources in this folder (inactive versions hidden)"
+		: (currentPath ? "This folder contains no resources" : (resources.length ? "No resources to display" : "No resources in database"));
+	$("#resourcesTableBody").html(rows.length ? rows.join("") : "<tr><td colspan='7' class='text-muted'>"
+		+ emptyMessage
+		+ "</td></tr>");
+
+	var pathParts = currentPath ? currentPath.split("/") : [];
+	var breadcrumbItems = ["<li class='breadcrumb-item" + (pathParts.length ? "" : " active") + "'"
+		+ (pathParts.length ? "" : " aria-current='page'") + ">"
+		+ (pathParts.length ? "<button type='button' class='btn btn-link btn-sm px-1 py-0' data-path=''>/ resources</button>" : "/ resources")
+		+ "</li>"];
+	var accumulatedPath = "";
+	pathParts.forEach(function(part, index) {
+		accumulatedPath = accumulatedPath ? accumulatedPath + "/" + part : part;
+		var isCurrent = index === pathParts.length - 1;
+		breadcrumbItems.push("<li class='breadcrumb-item" + (isCurrent ? " active" : "") + "'"
+			+ (isCurrent ? " aria-current='page'" : "") + ">"
+			+ (isCurrent
+				? escapeHtml(part)
+				: "<button type='button' class='btn btn-link btn-sm px-1 py-0' data-path='" + escapeHtml(accumulatedPath) + "'>" + escapeHtml(part) + "</button>")
+			+ "</li>");
+	});
+	$("#resourceBreadcrumbs").html("<ol class='breadcrumb small mb-2'>" + breadcrumbItems.join("") + "</ol>");
 }
 
 /**
@@ -1782,7 +1864,7 @@ function uploadResourceFiles(files) {
  * Function: downloadApplicationResources
  * @param (string) appName
  * @returns () nothing
- * Function to package the application's active resources into a ZIP download
+ * Function to package active resources in the current folder into a ZIP download
  */
 function downloadApplicationResources(appName) {
 	if ($("#btnDownloadResources").prop("disabled")) return;
@@ -1792,17 +1874,20 @@ function downloadApplicationResources(appName) {
 		return;
 	}
 
+	var directory = String($("#resourcesModal").data("directory") || "").replace(/\\/g, "/");
+	var directoryPrefix = directory ? directory + "/" : "";
 	$("#resourceDownloadStatus").addClass("d-none").removeClass("text-danger").text("");
 	$("#btnDownloadResources").prop("disabled", true);
 	setResourcesBusy("Preparing application resources...", true);
 	apiRequest("GET", "/configuration/" + encodeURIComponent(appName) + "/resources").done(function(response) {
 		var activeResources = (response.resources || []).filter(function(resource) {
-			return resource.IS_ACTIVE;
+			var path = String(resource.PATH || "").replace(/\\/g, "/");
+			return resource.IS_ACTIVE && (!directoryPrefix || path.indexOf(directoryPrefix) === 0);
 		});
 		if (activeResources.length === 0) {
 			setResourcesBusy("", false);
 			$("#resourceDownloadStatus").removeClass("d-none").addClass("text-danger");
-			$("#resourceDownloadStatus").text("No active resources are available to download");
+			$("#resourceDownloadStatus").text(directory ? "No active resources are available in this folder" : "No active resources are available to download");
 			$("#btnDownloadResources").prop("disabled", false);
 			return;
 		}
@@ -1821,7 +1906,7 @@ function downloadApplicationResources(appName) {
 							var binary = window.atob(contentResponse.contentBase64 || "");
 							var bytes = new Uint8Array(binary.length);
 							for (var index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-							zip.file(path, bytes);
+							zip.file(directoryPrefix ? path.slice(directoryPrefix.length) : path, bytes);
 							resolve();
 						} catch (error) {
 							reject(error);
@@ -1842,7 +1927,7 @@ function downloadApplicationResources(appName) {
 			var downloadUrl = URL.createObjectURL(blob);
 			var link = document.createElement("a");
 			link.href = downloadUrl;
-			link.download = appName + ".zip";
+			link.download = appName + (directory ? "-" + directory.replace(/[\\/:*?"<>|]/g, "-") : "") + ".zip";
 			document.body.appendChild(link);
 			link.click();
 			link.remove();

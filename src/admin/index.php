@@ -577,33 +577,36 @@ ob_start("sanitize_output");
 						<button type="button" class="btn-close" data-bs-dismiss="modal"></button>
 					</div>
 					<div class="modal-body">
-						<div class="d-flex align-items-center gap-2 mb-2">
-							<button type="button" class="btn btn-primary btn-sm" id="btnUploadResources">Upload files</button>
-							<input type="file" id="resourceUploadInput" class="d-none" accept=".js,.css,.html,.geojson,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico" multiple>
-							<span class="small text-muted">.js, .css, .html, .geojson, mp4, and image files. </span>
-							<span class="small text-muted" id="resourceUploadLimits">PHP upload limits unavailable.</span>
-						</div>
-						<div id="resourceUploadDropzone" class="resource-upload-dropzone mb-3" tabindex="0" role="button" aria-label="Drop files or folders here to upload">
-							Drop files or folders here
-						</div>
+						<input type="file" id="resourceUploadInput" class="d-none" accept=".js,.css,.html,.geojson,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico" multiple>
 						<div id="resourceUploadStatus" class="d-none small mb-2" role="status" aria-live="polite"></div>
 						<div id="resourceDownloadStatus" class="d-none small mb-2" role="status" aria-live="polite"></div>
-						<div class="resource-list-scroll">
-							<table class="table table-sm">
-								<thead>
-									<tr>
-										<th>Path</th>
-										<th>Version</th>
-										<th>Active</th>
-										<th>Owned By</th>
-										<th>Updated By</th>
-										<th>Updated On</th>
-										<th class="text-end">Actions</th>
-									</tr>
-								</thead>
-								<tbody id="resourcesTableBody"></tbody>
-							</table>
+						<nav id="resourceBreadcrumbs" aria-label="Resource folder"></nav>
+						<div id="resourceUploadDropzone" class="resource-explorer">
+							<div class="resource-drop-overlay" aria-hidden="true">
+								<div class="resource-drop-message">
+									<svg class="resource-icon resource-drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+									<strong>Drop files or folders to upload</strong>
+									<span>Files will be added to the open folder</span>
+								</div>
+							</div>
+							<div class="resource-list-scroll">
+								<table class="table table-sm">
+									<thead>
+										<tr>
+											<th>Name</th>
+											<th>Version</th>
+											<th>Active</th>
+											<th>Owned By</th>
+											<th>Updated By</th>
+											<th>Updated On</th>
+											<th class="text-end">Actions</th>
+										</tr>
+									</thead>
+									<tbody id="resourcesTableBody"></tbody>
+								</table>
+							</div>
 						</div>
+						<div class="resource-upload-hint"><span>Drag files or folders onto the list to upload. Supported: .js, .css, .html, .geojson, mp4, and images.</span> <span id="resourceUploadLimits">PHP upload limits unavailable.</span></div>
 					</div>
 					<div class="modal-footer">
 						<div class="form-check me-auto">
@@ -611,6 +614,7 @@ ob_start("sanitize_output");
 							<label class="form-check-label" for="hideInactiveResourceVersions">Hide inactive versions</label>
 						</div>
 						<button type="button" class="btn btn-outline-primary btn-sm" id="btnDownloadResources">Download ZIP</button>
+						<button type="button" class="btn btn-primary btn-sm" id="btnUploadResources">Upload files</button>
 					</div>
 					<div id="resourcesBusyOverlay" class="resources-busy-overlay d-none" role="status" aria-live="polite">
 						<div class="text-center">

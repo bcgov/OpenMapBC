@@ -13,6 +13,7 @@ class configurationResource {
 	private $cacheDirLock;
 	private $cacheFilePath;
 	private static $binaryContentPrefix = "BINARY_BASE64_V1__:";
+	private static $templateBinaryContentPrefix = "TEMPLATE_BASE64_V1__:";
 	private $cacheMaxBytes = 52428800; // 50 MB - maximum size for cache before considered too large
 	private $cacheMaxIdleSeconds = 604800; // 7 days in seconds - maximum idle time for cache before considered stale
 
@@ -112,6 +113,16 @@ class configurationResource {
 	}
 
 	/**
+	 * Function to preserve arbitrary template bytes in the text-backed RESOURCE table.
+	 */
+	public static function encodeTemplateContent($content) {
+		if (preg_match('/[\x00\x80-\xFF]/', $content) === 0 &&
+			strpos($content, self::$binaryContentPrefix) !== 0 &&
+			strpos($content, self::$templateBinaryContentPrefix) !== 0) return $content;
+		return self::$templateBinaryContentPrefix . hash("sha256", $content) . ":" . base64_encode($content);
+	}
+
+	/**
 	 * Function: decodeBinaryContent
 	 * @param (string) $content
 	 * @param (string|null) $resourcePath
@@ -119,6 +130,14 @@ class configurationResource {
 	 * Function to restore binary resource bytes from the text-backed RESOURCE table
 	 */
 	public static function decodeBinaryContent($content, $resourcePath = null) {
+		if (is_string($content) && preg_match('/\A' . self::$templateBinaryContentPrefix . '([a-f0-9]{64}):(.*)\z/s', $content, $matches)) {
+			$decoded = base64_decode($matches[2], true);
+			if ($decoded === false || !hash_equals($matches[1], hash("sha256", $decoded))) {
+				logError("Invalid encoded template resource content");
+				exitWithError(500, "Invalid encoded resource content");
+			}
+			return $decoded;
+		}
 		if (!is_string($content) || strpos($content, self::$binaryContentPrefix) !== 0) return $content;
 		if ($resourcePath !== null) {
 			$extension = strtolower(pathinfo((string)$resourcePath, PATHINFO_EXTENSION));

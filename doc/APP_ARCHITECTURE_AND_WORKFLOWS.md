@@ -50,7 +50,9 @@ Regular users can see and edit a registration only when its `OWNED_BY` matches
 their username, and can see individual resource versions only when their
 `OWNED_BY` matches. A `NULL` owner is accessible only to administrators; no
 automatic backfill from `CREATED_BY` is performed. New applications and their
-template resources belong to the creator. A new version retains the active
+template resources belong to the creator. Application creation recursively copies
+files from `api/tpl/new-application`, including hidden files and relative paths;
+empty directories require a placeholder file. A new version retains the active
 resource's owner, or the latest version's owner if no version is active; a new
 resource path belongs to its creator and regular users may add one only to a
 registration they own. Changing content or activating a version also requires

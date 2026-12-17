@@ -784,6 +784,14 @@ $(function() {
 	});
 
 	// Event handler for actions on the resources table.
+	$("#resourcesTableBody").on("click", "button[data-action='open-resource-directory']", function() {
+		$("#resourcesModal").data("directory", String($(this).data("path") || ""));
+		renderResourceVersions();
+	});
+	$("#resourceBreadcrumbs").on("click", "button[data-path]", function() {
+		$("#resourcesModal").data("directory", String($(this).data("path") || ""));
+		renderResourceVersions();
+	});
 	$("#resourcesTableBody").on("click", "button[data-action='activate-version']", function() {
 		var appName = $("#resourcesModal").data("app");
 		var path = $(this).data("path");
@@ -843,20 +851,34 @@ $(function() {
 		});
 		uploadResourceFiles(files);
 	});
-	$("#resourceUploadDropzone").on("keydown", function(event) {
-		if (event.key === "Enter" || event.key === " ") {
-			event.preventDefault();
-			$("#resourceUploadInput").trigger("click");
-		}
-	}).on("dragenter dragover", function(event) {
+	var resourceDragDepth = 0;
+	function resetResourceDrag() {
+		resourceDragDepth = 0;
+		$("#resourceUploadDropzone").removeClass("is-dragging");
+	}
+	$("#resourcesModal").on("hidden.bs.modal", resetResourceDrag);
+	$(document).on("dragend", resetResourceDrag);
+	$("#resourceUploadDropzone").on("dragenter", function(event) {
+		var transfer = event.originalEvent.dataTransfer;
+		if (!transfer || Array.prototype.indexOf.call(transfer.types, "Files") === -1) return;
+		event.preventDefault();
+		resourceDragDepth++;
+		$(this).addClass("is-dragging");
+	}).on("dragover", function(event) {
+		var transfer = event.originalEvent.dataTransfer;
+		if (!transfer || Array.prototype.indexOf.call(transfer.types, "Files") === -1) return;
 		event.preventDefault();
 		$(this).addClass("is-dragging");
 	}).on("dragleave", function() {
-		$(this).removeClass("is-dragging");
+		resourceDragDepth = Math.max(0, resourceDragDepth - 1);
+		if (resourceDragDepth === 0) resetResourceDrag();
 	}).on("drop", function(event) {
-		event.preventDefault();
-		$(this).removeClass("is-dragging");
 		var transfer = event.originalEvent.dataTransfer;
+		if (!transfer || Array.prototype.indexOf.call(transfer.types, "Files") === -1) return;
+		event.preventDefault();
+		resetResourceDrag();
+		if ($("#btnUploadResources").prop("disabled")) return;
+		var directory = String($("#resourcesModal").data("directory") || "");
 		var entries = [];
 		if (transfer.items) {
 			Array.prototype.forEach.call(transfer.items, function(item) {
@@ -875,6 +897,11 @@ $(function() {
 		}
 		Promise.all(entries).then(function(groups) {
 			var files = groups.reduce(function(allFiles, group) { return allFiles.concat(group); }, []);
+			if (directory) {
+				files = files.map(function(item) {
+					return { file: item.file, path: directory + "/" + item.path };
+				});
+			}
 			uploadResourceFiles(files);
 		}).catch(function() {
 			setResourcesBusy("", false);
