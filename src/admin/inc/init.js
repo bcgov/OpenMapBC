@@ -916,6 +916,17 @@ $(function() {
 	$("#btnSaveResource").on("click", function() {
 		saveResourceEditor();
 	});
+	$("#resourceEditorModal").on("shown.bs.modal", function() {
+		if (resourceEditor) {
+			resourceEditor.resize();
+			resourceEditor.focus();
+		}
+	}).on("hidden.bs.modal", function() {
+		if (resourceEditor) {
+			resourceEditor.setValue("", -1);
+			resourceEditor.session.getUndoManager().reset();
+		}
+	});
 
 	// Event handler for actions on the users table.
 	$("#usersTableBody").on("click", "button[data-action]", function() {

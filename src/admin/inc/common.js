@@ -18,6 +18,7 @@
  */
 
 var adminTabLoadingCounts = Object.create(null);
+var resourceEditor = null;
 
 /**
  * Function: escapeHtml
@@ -2021,10 +2022,25 @@ function openResourceEditor(appName, path) {
 		window.alert("Only HTML, JavaScript, and CSS resources can be edited.");
 		return;
 	}
+	var extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+	var mode = extension === "js" ? "javascript" : extension;
+	if (typeof ace === "undefined" || !ace.require("ace/mode/" + mode) || !ace.require("ace/theme/textmate") || !ace.require("ace/ext/searchbox")) {
+		window.alert("The resource editor could not be loaded. Please reload the page and try again.");
+		return;
+	}
 	apiRequest("GET", "/configuration/" + encodeURIComponent(appName) + "/resource?path=" + encodeURIComponent(path)).done(function(response) {
+		if (!resourceEditor) {
+			resourceEditor = ace.edit("resourceEditorContent");
+			resourceEditor.setTheme("ace/theme/textmate");
+			resourceEditor.setShowPrintMargin(false);
+			resourceEditor.session.setUseWorker(false);
+			resourceEditor.setOption("textInputAriaLabel", "Resource source code");
+		}
 		$("#resourceEditorModal").data("app", appName).data("path", path);
 		$("#resourceEditorPath").text(path + " (current version " + response.version + ")");
-		$("#resourceEditorContent").val(decodeResourceContent(response.contentBase64));
+		resourceEditor.session.setMode("ace/mode/" + mode);
+		resourceEditor.setValue(decodeResourceContent(response.contentBase64), -1);
+		resourceEditor.session.getUndoManager().reset();
 		$("#resourceEditorError").addClass("d-none").text("");
 		bootstrap.Modal.getOrCreateInstance(document.getElementById("resourceEditorModal")).show();
 	}).fail(function(jqXHR) {
@@ -2041,9 +2057,13 @@ function openResourceEditor(appName, path) {
  */
 function saveResourceEditor() {
 	var modal = $("#resourceEditorModal");
+	if (!resourceEditor) {
+		$("#resourceEditorError").removeClass("d-none").text("The resource editor is not available.");
+		return;
+	}
 	apiRequest("PUT", "/configuration/" + encodeURIComponent(modal.data("app")) + "/resource", {
 		path: modal.data("path"),
-		content: $("#resourceEditorContent").val()
+		content: resourceEditor.getValue()
 	}).done(function() {
 		bootstrap.Modal.getOrCreateInstance(document.getElementById("resourceEditorModal")).hide();
 		showResourceVersions(modal.data("app"));

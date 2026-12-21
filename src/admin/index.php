@@ -70,6 +70,12 @@ ob_start("sanitize_output");
 		<script type="text/javascript" src="../application/lib/jquery/jquery-3.7.1.min.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="../application/lib/bootstrap-5.3.3/js/bootstrap.bundle.min.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="../application/lib/jszip-3.10.1/jszip.min.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="../application/lib/ace-builds-1.36.5/ace.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="../application/lib/ace-builds-1.36.5/mode-javascript.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="../application/lib/ace-builds-1.36.5/mode-css.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="../application/lib/ace-builds-1.36.5/mode-html.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="../application/lib/ace-builds-1.36.5/theme-textmate.js?v=<?php echo $revision; ?>"></script>
+		<script type="text/javascript" src="../application/lib/ace-builds-1.36.5/ext-searchbox.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="../application/lib/chartjs-4.4.1/chart.umd.js?v=<?php echo $revision; ?>"></script>
 		<script type="text/javascript" src="../application/lib/openlayers-10.11.0/ol.js?v=<?php echo $revision; ?>"></script>
 
@@ -656,7 +662,7 @@ ob_start("sanitize_output");
 						<button type="button" class="btn-close" data-bs-dismiss="modal"></button>
 					</div>
 					<div class="modal-body">
-						<textarea id="resourceEditorContent" class="form-control resource-code-editor" spellcheck="false" wrap="off"></textarea>
+						<div id="resourceEditorContent" class="form-control resource-code-editor"></div>
 						<div id="resourceEditorError" class="alert alert-danger py-2 d-none mt-3"></div>
 					</div>
 					<div class="modal-footer">
