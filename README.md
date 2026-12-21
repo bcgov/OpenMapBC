@@ -114,7 +114,7 @@ PVCs, Secret, or database.
 
 ### Manage configuration files
 
-The optional FileGator file browser manages the configuration PVC through an
+The optional copyparty file browser manages the configuration PVC through an
 HTTPS Route. Deploy the web application first to create the PVC. Create a
 separate Secret for the initial `admin` password:
 
@@ -123,28 +123,11 @@ oc create secret generic openmapbc-filebrowser-admin \
   --from-literal='password=REPLACE_WITH_PASSWORD'
 ```
 
-Replace `REPLACE_WITH_PASSWORD` with a strong password of at least 8 characters
-without leading or trailing whitespace. Do not use the published default
-`admin123`. The command can expose the password in shell history and process
-arguments. Protect access to the Secret and the Route; anyone with these
-credentials can modify the configuration files.
-
+Replace `REPLACE_WITH_PASSWORD` with a strong password.
 ```bash
 # Deploy the file browser.
 bash scripts/manage-filebrowser.sh deploy
 ```
-
-The configuration PVC must allow the OpenShift-assigned pod user to read and
-write its contents, and files created by the file browser must be readable by
-the web pods. The application pods continue to mount the PVC read-only.
-FileGator's accounts and settings use temporary pod storage and reset when the
-pod is replaced; the configuration files on the PVC remain. The Secret supplies
-the initial password on each new pod. Changes to the Secret do not update a
-running pod or an existing FileGator account; update the Secret and redeploy to
-create a new pod with the new initial password.
-
-The Route allows the subnets configured in `IP_ALLOWLIST` in the script. This
-does not restrict direct access from inside the cluster.
 
 ## Documentation
 
