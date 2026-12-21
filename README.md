@@ -14,6 +14,8 @@ oc login <cluster-url>
 oc project <project-name>
 ```
 
+### Define Network Policies
+
 Allow OpenShift ingress traffic to all pods in the selected project:
 
 ```bash
@@ -36,10 +38,12 @@ spec:
 EOF
 ```
 
+### Setup Database
+
 Apply the [database schema](doc/database/schema.sql) to a new database. Review
 the optional seed scripts in [doc/database](doc/database/) before using them.
 
-### Create the configuration Secret
+### Create the Configuration Secret
 
 Replace the placeholders with your deployment settings and run this command in
 the selected OpenShift project. Entered secrets may remain in shell history;
