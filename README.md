@@ -47,9 +47,7 @@ the optional seed scripts in [doc/database](doc/database/) before using them.
 
 ### Create the Configuration Secret
 
-Replace the placeholders with your deployment settings and run this command in
-the selected OpenShift project. Entered secrets may remain in shell history;
-do not commit them to the repository.
+Replace the placeholders with your deployment settings and run this command.
 
 ```bash
 oc create secret generic openmapbc-web-conf \
