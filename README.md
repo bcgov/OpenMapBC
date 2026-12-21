@@ -114,8 +114,8 @@ PVCs, Secret, or database.
 
 ### Manage configuration files
 
-The optional copyparty file browser manages the configuration PVC through an
-HTTPS Route. Deploy the web application first to create the PVC. Create a
+The optional web based file browser manages the configuration PVC's contents. 
+Deploy the web application first to create the PVC. Create a
 separate Secret for the initial `admin` password:
 
 ```bash
