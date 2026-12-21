@@ -788,6 +788,9 @@ $(function() {
 		$("#resourcesModal").data("directory", String($(this).data("path") || ""));
 		renderResourceVersions();
 	});
+	$("#resourcesTableBody").on("click", "button[data-action='download-resource-directory']", function() {
+		downloadApplicationResources($("#resourcesModal").data("app"), $(this).attr("data-path"));
+	});
 	$("#resourceBreadcrumbs").on("click", "button[data-path]", function() {
 		$("#resourcesModal").data("directory", String($(this).data("path") || ""));
 		renderResourceVersions();

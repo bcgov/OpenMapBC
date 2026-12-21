@@ -44,6 +44,8 @@ storage cannot be checked for another realm, and regular users cannot see
 database resources or registrations owned by others.
 The Resources editor supports active HTML, JavaScript, and CSS files only.
 Other supported resource types can still be uploaded and downloaded.
+Folder actions download the folder's active resources, including subfolders, as
+a ZIP. The Resources footer can download the currently open folder or all resources.
 An inactive resource version can be deleted individually. An active version can
 be deleted only if it is the sole version for that resource, including versions
 not visible to the current user. Deleting it can affect the live application.

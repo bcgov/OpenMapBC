@@ -1707,7 +1707,8 @@ function renderResourceVersions() {
 		if (entry.isDirectory) {
 			rows.push("<tr class='resource-directory-row'>"
 				+ "<td><button type='button' class='btn btn-link p-0 text-start text-decoration-none resource-name' data-action='open-resource-directory' data-path='" + escapeHtml(entry.path) + "' aria-label='Open folder " + escapeHtml(entry.path) + "'><span class='resource-folder-icon'>" + resourceIcon("folder") + "</span>" + escapeHtml(entry.name) + "</button></td>"
-				+ "<td colspan='6'></td>"
+				+ "<td colspan='5'></td>"
+				+ "<td><div class='admin-action-group'><button type='button' class='admin-action-button admin-action-primary' data-action='download-resource-directory' data-path='" + escapeHtml(entry.path) + "' aria-label='Download folder " + escapeHtml(entry.path) + " as ZIP' title='Download folder as ZIP'>" + resourceIcon("download") + "</button></div></td>"
 			+ "</tr>");
 			return;
 		}
@@ -1866,10 +1867,11 @@ function uploadResourceFiles(files) {
 /**
  * Function: downloadApplicationResources
  * @param (string) appName
+ * @param (string|undefined) directory - folder to download; defaults to the open folder
  * @returns () nothing
- * Function to package active resources in the current folder into a ZIP download
+ * Function to package active resources in a folder into a ZIP download
  */
-function downloadApplicationResources(appName) {
+function downloadApplicationResources(appName, directory) {
 	if ($("#btnDownloadResources").prop("disabled")) return;
 	if (typeof JSZip === "undefined") {
 		$("#resourceDownloadStatus").removeClass("d-none").addClass("text-danger")
@@ -1877,7 +1879,8 @@ function downloadApplicationResources(appName) {
 		return;
 	}
 
-	var directory = String($("#resourcesModal").data("directory") || "").replace(/\\/g, "/");
+	if (directory === undefined) directory = $("#resourcesModal").data("directory") || "";
+	directory = String(directory).replace(/\\/g, "/");
 	var directoryPrefix = directory ? directory + "/" : "";
 	$("#resourceDownloadStatus").addClass("d-none").removeClass("text-danger").text("");
 	$("#btnDownloadResources").prop("disabled", true);
