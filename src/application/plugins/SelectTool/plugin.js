@@ -376,6 +376,10 @@ class SelectTool {
 			if (!configField.title) return;
 
 			var fieldValue = typeof feature.get === "function" ? feature.get(configField.name) : featureProperties[configField.name];
+			// WMS search features store their WFS attributes under properties.
+			if (fieldValue === undefined && featureProperties.properties) {
+				fieldValue = featureProperties.properties[configField.name];
+			}
 			if (fieldValue !== undefined && fieldValue !== null && fieldValue !== "") {
 				titleParts.push(fieldValue);
 			}
