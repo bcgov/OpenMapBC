@@ -14,6 +14,29 @@ oc login <cluster-url>
 oc project <project-name>
 ```
 
+For the `fa3e80-dev` project on gold, allow OpenShift ingress traffic to all
+pods in the project:
+
+```bash
+oc apply -n fa3e80-dev -f - <<'EOF'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-openshift-ingress
+  labels:
+    template: quickstart-network-security-policy
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              network.openshift.io/policy-group: ingress
+EOF
+```
+
 Apply the [database schema](doc/database/schema.sql) to a new database. Review
 the optional seed scripts in [doc/database](doc/database/) before using them.
 
@@ -58,12 +81,7 @@ PHP
 ```
 
 The deployment mounts the Secret outside the web root and Apache points
-`OMBC_CONFIG_FILE` to it. After updating the Secret for an existing deployment,
-restart the pods:
-
-```bash
-oc rollout restart deployment/openmapbc-web
-```
+`OMBC_CONFIG_FILE` to it. 
 
 ### Run the scripts
 

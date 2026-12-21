@@ -10,7 +10,6 @@ IMAGE="docker.io/filegator/filegator:v8.1.4"
 AUTH_SECRET="${APP}-admin"
 CONFIGURATION_PVC="openmapbc-web-configuration"
 CONFIGURATION_MOUNT_PATH="/data/repository"
-HOSTNAME_PREFIX="openmapbc-files"
 IP_ALLOWLIST="142.34.53.0/24 142.22.0.0/15 142.24.0.0/13 142.32.0.0/13"
 
 # --------------------------------------------------
@@ -34,13 +33,11 @@ esac
 # --------------------------------------------------
 
 PROJ=$(oc project -q)
-SERVICE_HOSTNAME="${HOSTNAME_PREFIX}-${PROJ}.apps.silver.devops.gov.bc.ca"
 
 echo
 echo "========================================"
 echo " Application:  ${APP}"
 echo " Project:      ${PROJ}"
-echo " Hostname:     https://${SERVICE_HOSTNAME}"
 echo " Action:       ${ACTION}"
 echo "========================================"
 echo
@@ -191,6 +188,8 @@ spec:
 EOF
 
 echo ">>> Creating/updating HTTPS Route..."
+EXISTING_ROUTE_HOST=$(oc get route "${APP}" --ignore-not-found -o jsonpath='{.spec.host}')
+
 oc apply -f - <<EOF
 apiVersion: route.openshift.io/v1
 kind: Route
@@ -201,7 +200,7 @@ metadata:
   labels:
     app: ${APP}
 spec:
-  host: ${SERVICE_HOSTNAME}
+${EXISTING_ROUTE_HOST:+  host: ${EXISTING_ROUTE_HOST}}
   to:
     kind: Service
     name: ${APP}
@@ -211,6 +210,12 @@ spec:
     termination: edge
     insecureEdgeTerminationPolicy: Redirect
 EOF
+
+SERVICE_HOSTNAME=$(oc get route "${APP}" -o jsonpath='{.spec.host}')
+if [[ -z "${SERVICE_HOSTNAME}" ]]; then
+    echo "ERROR: Route '${APP}' has no assigned hostname." >&2
+    exit 1
+fi
 
 # Restart to pick up any changes to the authentication Secret.
 oc rollout restart deployment/"${APP}"

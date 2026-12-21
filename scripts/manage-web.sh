@@ -7,19 +7,18 @@ set -euo pipefail
 # --------------------------------------------------
 
 APP="openmapbc-web"
-HOSTNAME_PREFIX="openmapbc"
 REPO="https://github.com/bcgov/OpenMapBC.git"
 BRANCH="main"
 DOCKERFILE="compose/web/Dockerfile"
 CONFIG_SECRET="openmapbc-web-conf"
 CONFIGURATION_PVC="${APP}-configuration"
-CONFIGURATION_PVC_SIZE="5Gi"
+CONFIGURATION_PVC_SIZE="500M"
 CONFIGURATION_MOUNT_PATH="/var/www/html/configuration"
 CACHE_PVC="${APP}-cache"
-CACHE_PVC_SIZE="10Gi"
+CACHE_PVC_SIZE="500M"
 CACHE_MOUNT_PATH="/var/cache/ombc"
-MIN_REPLICAS=3
-MAX_REPLICAS=5
+MIN_REPLICAS=1
+MAX_REPLICAS=2
 CPU_TARGET=75
 
 # --------------------------------------------------
@@ -44,13 +43,10 @@ esac
 
 PROJ=$(oc project -q)
 
-SERVICE_HOSTNAME="${HOSTNAME_PREFIX}-${PROJ}.apps.silver.devops.gov.bc.ca"
-
 echo
 echo "========================================"
 echo " Application:  ${APP}"
 echo " Project:      ${PROJ}"
-echo " Hostname:     http://${SERVICE_HOSTNAME}"
 echo " Action:       ${ACTION}"
 echo "========================================"
 echo
@@ -376,6 +372,8 @@ EOF
 
 echo ">>> Creating HTTPS Route..."
 
+EXISTING_ROUTE_HOST=$(oc get route "${APP}" --ignore-not-found -o jsonpath='{.spec.host}')
+
 oc apply -f - <<EOF
 apiVersion: route.openshift.io/v1
 kind: Route
@@ -387,7 +385,7 @@ metadata:
     haproxy.router.openshift.io/disable_cookies: "true"
     haproxy.router.openshift.io/balance: roundrobin
 spec:
-  host: ${SERVICE_HOSTNAME}
+${EXISTING_ROUTE_HOST:+  host: ${EXISTING_ROUTE_HOST}}
   to:
     kind: Service
     name: ${APP}
@@ -397,6 +395,12 @@ spec:
     termination: edge
     insecureEdgeTerminationPolicy: Redirect
 EOF
+
+SERVICE_HOSTNAME=$(oc get route "${APP}" -o jsonpath='{.spec.host}')
+if [[ -z "${SERVICE_HOSTNAME}" ]]; then
+    echo "ERROR: Route '${APP}' has no assigned hostname." >&2
+    exit 1
+fi
 
 # --------------------------------------------------
 # Wait for deployment
