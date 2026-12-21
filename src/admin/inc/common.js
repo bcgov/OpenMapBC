@@ -604,9 +604,9 @@ function renderFilteredProxyConfigs() {
 		var identifier = escapeHtml(record.proxyConfigId);
 		return "<tr><td class='text-break'>" + escapeHtml(record.matchKey) + "</td><td>" + escapeHtml(record.maxCacheAgeSeconds) +
 			"</td><td>" + (record.targetEndpoint ? "Named Proxy" : "Direct URL Proxy") + "</td><td>" + (record.additionalUrlParams ? "Configured" : "Not set") +
-			"</td><td>" + (record.additionalHeaders ? "Configured" : "Not set") + "</td><td><div class='d-flex justify-content-end gap-2'>" +
-			"<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='edit-proxy' data-id='" + identifier + "' title='Edit proxy config' aria-label='Edit proxy config'><span class='oi oi-pencil' aria-hidden='true'></span></button>" +
-			"<button type='button' class='btn btn-sm btn-link p-0 text-danger' data-action='delete-proxy' data-id='" + identifier + "' title='Delete proxy config' aria-label='Delete proxy config'><span class='oi oi-trash' aria-hidden='true'></span></button></div></td></tr>";
+			"</td><td>" + (record.additionalHeaders ? "Configured" : "Not set") + "</td><td><div class='admin-action-group'>" +
+			"<button type='button' class='admin-action-button admin-action-neutral' data-action='edit-proxy' data-id='" + identifier + "' title='Edit proxy config' aria-label='Edit proxy config'><span class='oi oi-pencil' aria-hidden='true'></span></button>" +
+			"<button type='button' class='admin-action-button admin-action-danger' data-action='delete-proxy' data-id='" + identifier + "' title='Delete proxy config' aria-label='Delete proxy config'><span class='oi oi-trash' aria-hidden='true'></span></button></div></td></tr>";
 	});
 	$("#proxyConfigsTableBody").html(rows.join("") || "<tr><td colspan='6' class='text-muted'>" + (filter ? "No proxy configs match this filter" : "No proxy configs found") + "</td></tr>");
 	updateSortHeaders("#proxyConfigsTable", proxyConfigSortKey, proxyConfigSortDirection);
@@ -841,14 +841,14 @@ function renderEnvironmentKeys(keys, isFiltered) {
 	$("#environmentKeysCopyStatus").addClass("d-none").removeClass("text-success text-danger text-muted").text("");
 	var rows = keys.map(function(record) {
 		var keyName = escapeHtml(record.apiKeyName);
-		var actions = "<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='edit-key' data-key='" + escapeHtml(record.apiKeyName) + "' aria-label='Edit " + escapeHtml(record.apiKeyName) + "' title='Edit " + escapeHtml(record.apiKeyName) + "'><span class='oi oi-pencil' aria-hidden='true'></span></button>"
-			+ "<button type='button' class='btn btn-sm btn-link p-0 text-danger' data-action='delete-key' data-key='" + escapeHtml(record.apiKeyName) + "' aria-label='Delete " + escapeHtml(record.apiKeyName) + "' title='Delete " + escapeHtml(record.apiKeyName) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>";
-		var keyValueControls = "<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='toggle-key-visibility' data-key='" + keyName + "' aria-label='Show API key for " + keyName + "' aria-pressed='false' title='Show API key'><span class='oi oi-eye' aria-hidden='true'></span></button>"
-			+ "<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='copy-key' data-key='" + keyName + "' aria-label='Copy API key for " + keyName + "' title='Copy API key'><span class='oi oi-clipboard' aria-hidden='true'></span></button>";
+		var actions = "<button type='button' class='admin-action-button admin-action-neutral' data-action='edit-key' data-key='" + escapeHtml(record.apiKeyName) + "' aria-label='Edit " + escapeHtml(record.apiKeyName) + "' title='Edit " + escapeHtml(record.apiKeyName) + "'><span class='oi oi-pencil' aria-hidden='true'></span></button>"
+			+ "<button type='button' class='admin-action-button admin-action-danger' data-action='delete-key' data-key='" + escapeHtml(record.apiKeyName) + "' aria-label='Delete " + escapeHtml(record.apiKeyName) + "' title='Delete " + escapeHtml(record.apiKeyName) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>";
+		var keyValueControls = "<button type='button' class='admin-action-button admin-action-neutral' data-action='toggle-key-visibility' data-key='" + keyName + "' aria-label='Show API key for " + keyName + "' aria-pressed='false' title='Show API key'><span class='oi oi-eye' aria-hidden='true'></span></button>"
+			+ "<button type='button' class='admin-action-button admin-action-neutral' data-action='copy-key' data-key='" + keyName + "' aria-label='Copy API key for " + keyName + "' title='Copy API key'><span class='oi oi-clipboard' aria-hidden='true'></span></button>";
 		return "<tr>"
 			+ "<td>" + keyName + "</td>"
 			+ "<td><span class='environment-key-value-text' data-role='key-value'>*************************</span></td>"
-			+ "<td><div class='d-flex justify-content-end flex-wrap gap-2'>" + keyValueControls + actions + "</div></td>"
+			+ "<td><div class='admin-action-group'>" + keyValueControls + actions + "</div></td>"
 		+ "</tr>";
 	});
 	var emptyMessage = isFiltered ? "No keys match this filter" : "No keys found";
@@ -883,12 +883,12 @@ function renderFilteredEnvironmentUrls() {
  */
 function renderEnvironmentUrls(urls, isFiltered) {
 	var rows = urls.map(function(record) {
-		var actions = "<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='edit-url' data-key='" + escapeHtml(record.endpointKey) + "' aria-label='Edit " + escapeHtml(record.endpointKey) + "' title='Edit " + escapeHtml(record.endpointKey) + "'><span class='oi oi-pencil' aria-hidden='true'></span></button>"
-			+ "<button type='button' class='btn btn-sm btn-link p-0 text-danger' data-action='delete-url' data-key='" + escapeHtml(record.endpointKey) + "' aria-label='Delete " + escapeHtml(record.endpointKey) + "' title='Delete " + escapeHtml(record.endpointKey) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>";
+		var actions = "<button type='button' class='admin-action-button admin-action-neutral' data-action='edit-url' data-key='" + escapeHtml(record.endpointKey) + "' aria-label='Edit " + escapeHtml(record.endpointKey) + "' title='Edit " + escapeHtml(record.endpointKey) + "'><span class='oi oi-pencil' aria-hidden='true'></span></button>"
+			+ "<button type='button' class='admin-action-button admin-action-danger' data-action='delete-url' data-key='" + escapeHtml(record.endpointKey) + "' aria-label='Delete " + escapeHtml(record.endpointKey) + "' title='Delete " + escapeHtml(record.endpointKey) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>";
 		return "<tr>"
 			+ "<td>" + escapeHtml(record.endpointKey) + "</td>"
 			+ "<td class='text-break'>" + escapeHtml(record.targetUrl) + "</td>"
-			+ "<td><div class='d-flex justify-content-end flex-wrap gap-2'>" + actions + "</div></td>"
+			+ "<td><div class='admin-action-group'>" + actions + "</div></td>"
 		+ "</tr>";
 	});
 	var emptyMessage = isFiltered ? "No URLs match this filter" : "No URLs found";
@@ -1422,10 +1422,10 @@ function renderApps(apps, isFiltered) {
 			+ "<td class='text-center'>" + advertisedIcon + "</td>"
 			+ "<td class='text-center'>" + enabledIcon + "</td>"
 			+ "<td>" + (app.lastUpdatedOn ? escapeHtml(formatTimestamp(app.lastUpdatedOn)) : "&mdash;") + "</td>"
-			+ "<td><div class='d-flex justify-content-end flex-wrap gap-2'>"
-				+ (app.registered === false ? "" : "<button type='button' class='btn btn-sm btn-link p-0 text-primary' data-action='versions' data-app='" + escapeHtml(app.appName) + "' aria-label='Resources for " + escapeHtml(app.appName) + "' title='Show Application Resources for " + escapeHtml(app.appName) + "'><span class='oi oi-spreadsheet' aria-hidden='true'></span></button>")
-				+ (app.canEditRegistration === false ? "" : "<button type='button' class='btn btn-sm btn-link p-0 text-secondary app-registration-button' data-action='app-registration' data-app='" + escapeHtml(app.appName) + "' title='" + escapeHtml(registrationTitle) + "' aria-label='" + escapeHtml(registrationLabel) + "'><span class='oi oi-cog' aria-hidden='true'></span></button>")
-				+ (app.canDelete === false ? "" : "<button type='button' class='btn btn-sm btn-link p-0 text-danger' data-action='delete-app' data-app='" + escapeHtml(app.appName) + "' aria-label='Delete " + escapeHtml(app.appName) + "' title='Delete " + escapeHtml(app.appName) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>")
+			+ "<td><div class='admin-action-group'>"
+				+ (app.registered === false ? "" : "<button type='button' class='admin-action-button admin-action-primary' data-action='versions' data-app='" + escapeHtml(app.appName) + "' aria-label='Resources for " + escapeHtml(app.appName) + "' title='Show Application Resources for " + escapeHtml(app.appName) + "'><span class='oi oi-spreadsheet' aria-hidden='true'></span></button>")
+				+ (app.canEditRegistration === false ? "" : "<button type='button' class='admin-action-button admin-action-neutral' data-action='app-registration' data-app='" + escapeHtml(app.appName) + "' title='" + escapeHtml(registrationTitle) + "' aria-label='" + escapeHtml(registrationLabel) + "'><span class='oi oi-cog' aria-hidden='true'></span></button>")
+				+ (app.canDelete === false ? "" : "<button type='button' class='admin-action-button admin-action-danger' data-action='delete-app' data-app='" + escapeHtml(app.appName) + "' aria-label='Delete " + escapeHtml(app.appName) + "' title='Delete " + escapeHtml(app.appName) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>")
 			+ "</div></td>"
 		+ "</tr>";
 	});
@@ -1548,10 +1548,10 @@ function renderUsers(users, isFiltered) {
 		var toggleLabel = (user.enabled ? "Disable " : "Enable ") + user.username;
 		var toggleButton = user.username === currentUsername
 			? ""
-			: "<button type='button' class='btn btn-sm btn-link p-0 text-" + (user.enabled ? "danger" : "success") + "' data-action='toggle-user' data-user='" + escapeHtml(user.username) + "' aria-label='" + escapeHtml(toggleLabel) + "' title='" + escapeHtml(toggleLabel) + "'><span class='oi oi-" + (user.enabled ? "ban" : "check") + "' aria-hidden='true'></span></button>";
+			: "<button type='button' class='admin-action-button admin-action-" + (user.enabled ? "danger" : "success") + "' data-action='toggle-user' data-user='" + escapeHtml(user.username) + "' aria-label='" + escapeHtml(toggleLabel) + "' title='" + escapeHtml(toggleLabel) + "'><span class='oi oi-" + (user.enabled ? "ban" : "check") + "' aria-hidden='true'></span></button>";
 		var deleteButton = user.username === currentUsername
 			? ""
-			: "<button type='button' class='btn btn-sm btn-link p-0 text-danger' data-action='delete-user' data-user='" + escapeHtml(user.username) + "' aria-label='Delete " + escapeHtml(user.username) + "' title='Delete " + escapeHtml(user.username) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>";
+			: "<button type='button' class='admin-action-button admin-action-danger' data-action='delete-user' data-user='" + escapeHtml(user.username) + "' aria-label='Delete " + escapeHtml(user.username) + "' title='Delete " + escapeHtml(user.username) + "'><span class='oi oi-trash' aria-hidden='true'></span></button>";
 		return "<tr>"
 			+ "<td>" + escapeHtml(user.username) + "</td>"
 			+ "<td>" + escapeHtml(user.userType) + "</td>"
@@ -1560,8 +1560,8 @@ function renderUsers(users, isFiltered) {
 			+ "<td class='text-center'>" + (user.enabled
 				? "<span class='oi oi-check text-success' role='img' aria-label='Enabled' title='Enabled'></span>"
 				: "<span class='oi oi-x text-danger' role='img' aria-label='Disabled' title='Disabled'></span>") + "</td>"
-			+ "<td><div class='d-flex justify-content-end flex-wrap gap-2'>"
-				+ "<button type='button' class='btn btn-sm btn-link p-0 text-secondary' data-action='edit-user' data-user='" + escapeHtml(user.username) + "' aria-label='Edit " + escapeHtml(user.username) + "' title='Edit " + escapeHtml(user.username) + "'><span class='oi oi-pencil' aria-hidden='true'></span></button>"
+			+ "<td><div class='admin-action-group'>"
+				+ "<button type='button' class='admin-action-button admin-action-neutral' data-action='edit-user' data-user='" + escapeHtml(user.username) + "' aria-label='Edit " + escapeHtml(user.username) + "' title='Edit " + escapeHtml(user.username) + "'><span class='oi oi-pencil' aria-hidden='true'></span></button>"
 				+ toggleButton
 				+ deleteButton + "</div></td>"
 		+ "</tr>";
@@ -1647,19 +1647,19 @@ function showResourceVersions(appName) {
 /**
  * Function: resourceIcon
  * @param (string) name
- * @returns (string) decorative SVG markup
+ * @returns (string) decorative icon markup
  */
 function resourceIcon(name) {
 	var icons = {
-		folder: "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/>",
-		file: "<path d='M6 3h8l4 4v14H6z'/><path d='M14 3v5h4M9 12h6M9 16h6'/>",
-		edit: "<path d='M12 20h9M4 20l4-.8L19 8.2a2 2 0 0 0-3-3L5 16.2zM14.5 6.7l3 3'/>",
-		delete: "<path d='M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5'/>",
-		check: "<path d='m5 12 4 4L19 6'/>",
-		close: "<path d='M6 6l12 12M18 6 6 18'/>",
-		download: "<path d='M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3'/>"
+		folder: "folder",
+		file: "document",
+		edit: "pencil",
+		delete: "trash",
+		check: "check",
+		close: "x",
+		download: "data-transfer-download"
 	};
-	return "<svg class='resource-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" + icons[name] + "</svg>";
+	return "<span class='resource-icon oi oi-" + icons[name] + "' aria-hidden='true'></span>";
 }
 
 /**
@@ -1675,6 +1675,7 @@ function renderResourceVersions() {
 	var pathPrefix = currentPath ? currentPath + "/" : "";
 	var directories = Object.create(null);
 	var files = Object.create(null);
+	var versionCounts = Object.create(null);
 	resources.forEach(function(resource) {
 		var path = String(resource.PATH || "").replace(/\\/g, "/");
 		if (pathPrefix && path.indexOf(pathPrefix) !== 0) return;
@@ -1685,6 +1686,7 @@ function renderResourceVersions() {
 			directories[directoryName] = pathPrefix + directoryName;
 		} else {
 			if (relativePath === ".placeholder") return;
+			versionCounts[path] = (versionCounts[path] || 0) + 1;
 			if (hideInactive && !resource.IS_ACTIVE) return;
 			if (!files[path]) files[path] = [];
 			files[path].push(resource);
@@ -1712,12 +1714,13 @@ function renderResourceVersions() {
 		entry.versions.forEach(function(resource) {
 			var actions = "";
 			if (resource.IS_ACTIVE) {
-				if (isEditableResourcePath(resource.PATH)) actions += "<button type='button' class='btn btn-link p-0 text-secondary resource-action' data-action='edit-resource' data-path='" + escapeHtml(resource.PATH) + "' aria-label='Edit " + escapeHtml(resource.PATH) + "' title='Edit'>" + resourceIcon("edit") + "</button>";
-			} else {
-				actions += "<button type='button' class='btn btn-link p-0 text-danger resource-action' data-action='delete-resource-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Delete version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Delete version'>" + resourceIcon("delete") + "</button>"
-					+ "<button type='button' class='btn btn-link p-0 text-success resource-action' data-action='activate-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Activate version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Activate version'>" + resourceIcon("check") + "</button>";
+				if (isEditableResourcePath(resource.PATH)) actions += "<button type='button' class='admin-action-button admin-action-neutral' data-action='edit-resource' data-path='" + escapeHtml(resource.PATH) + "' aria-label='Edit " + escapeHtml(resource.PATH) + "' title='Edit'>" + resourceIcon("edit") + "</button>";
 			}
-			actions += "<button type='button' class='btn btn-link p-0 text-primary resource-action' data-action='download-resource' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Download version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Download'>" + resourceIcon("download") + "</button>";
+			if (!resource.IS_ACTIVE || versionCounts[entry.path] === 1) {
+				actions += "<button type='button' class='admin-action-button admin-action-danger' data-action='delete-resource-version' data-active='" + (resource.IS_ACTIVE ? "true" : "false") + "' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Delete version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Delete version'>" + resourceIcon("delete") + "</button>";
+			}
+			if (!resource.IS_ACTIVE) actions += "<button type='button' class='admin-action-button admin-action-success' data-action='activate-version' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Activate version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Activate version'>" + resourceIcon("check") + "</button>";
+			actions += "<button type='button' class='admin-action-button admin-action-primary' data-action='download-resource' data-path='" + escapeHtml(resource.PATH) + "' data-version='" + resource.VERSION + "' aria-label='Download version " + resource.VERSION + " of " + escapeHtml(resource.PATH) + "' title='Download'>" + resourceIcon("download") + "</button>";
 			rows.push("<tr>"
 				+ "<td><span class='resource-name' title='" + escapeHtml(resource.PATH) + "'><span class='resource-file-icon'>" + resourceIcon("file") + "</span>" + escapeHtml(entry.name) + "</span></td>"
 				+ "<td>" + resource.VERSION + "</td>"
@@ -1727,7 +1730,7 @@ function renderResourceVersions() {
 				+ "<td>" + escapeHtml(resource.OWNED_BY || "Unassigned") + "</td>"
 				+ "<td>" + escapeHtml(resource.UPDATED_BY) + "</td>"
 				+ "<td>" + escapeHtml(formatTimestamp(resource.UPDATED_ON)) + "</td>"
-				+ "<td><div class='d-flex justify-content-end gap-2'>" + actions + "</div></td>"
+				+ "<td><div class='admin-action-group'>" + actions + "</div></td>"
 			+ "</tr>");
 		});
 	});
@@ -2068,14 +2071,18 @@ function activateVersion(appName, path, version) {
  * @param (string) appName
  * @param (string) path
  * @param (integer|string) version
+ * @param (boolean) isActive
  * @returns () nothing
- * Function that asks for confirmation before deleting an inactive resource version
+ * Function that asks for confirmation before deleting a resource version
  */
-function deleteResourceVersion(appName, path, version) {
+function deleteResourceVersion(appName, path, version, isActive) {
 	var modal = $("#deleteResourceVersionModal");
-	modal.data("app", appName).data("path", path).data("version", version)
+	modal.data("app", appName).data("path", path).data("version", version).data("isActive", isActive)
 		.data("realm", currentAppRealm).data("sessionGeneration", adminSessionGeneration)
 		.data("busy", false).data("returnFocus", document.activeElement);
+	$("#deleteResourceVersionPrompt").text(isActive
+		? "Permanently delete this active resource? This may affect the live application and cannot be undone."
+		: "Permanently delete this inactive resource version? This cannot be undone.");
 	$("#deleteResourceVersionPath").text(path);
 	$("#deleteResourceVersionNumber").text(version);
 	$("#deleteResourceVersionError").addClass("d-none").text("");
@@ -2110,7 +2117,7 @@ function confirmDeleteResourceVersion() {
 	$("#deleteResourceVersionError").addClass("d-none").text("");
 	$("#deleteResourceVersionModal").trigger("focus");
 	$("#btnConfirmDeleteResourceVersion, #deleteResourceVersionModal [data-action='cancel-resource-delete']").prop("disabled", true);
-	apiRequest("POST", "/configuration/" + encodeURIComponent(appName) + "/delete-version", { path: path, version: version }, modal.data("realm")).done(function() {
+	apiRequest("POST", "/configuration/" + encodeURIComponent(appName) + "/delete-version", { path: path, version: version, isActive: modal.data("isActive") }, modal.data("realm")).done(function() {
 		modal.data("busy", false);
 		closeDeleteResourceVersion();
 		if (authToken && modal.data("sessionGeneration") === adminSessionGeneration && modal.data("realm") === currentAppRealm && $("#resourcesModal").hasClass("show")) {

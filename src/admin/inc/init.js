@@ -812,7 +812,8 @@ $(function() {
 		deleteResourceVersion(
 			$("#resourcesModal").data("app"),
 			$(this).data("path"),
-			$(this).data("version")
+			$(this).data("version"),
+			$(this).attr("data-active") === "true"
 		);
 	});
 	$("#btnConfirmDeleteResourceVersion").on("click", confirmDeleteResourceVersion);

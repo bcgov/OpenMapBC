@@ -364,13 +364,15 @@ $restApi->post("/admin/configuration/{app_name}/delete-version", function($reque
 
 	$payload = json_decode((string)$request->rawPostData);
 	if (json_last_error() !== JSON_ERROR_NONE || !is_object($payload)) exitWithError(400, "Invalid request body");
+	if (property_exists($payload, "isActive") && !is_bool($payload->isActive)) exitWithError(400, "Invalid active status");
 
 	$appName = $request->getRouteParameter("app_name", "STRING");
 	$appRealm = (new userManagement())->requireAppRealm($userId, $request->getUrlQueryParameter("realm"));
 	$configurationSync = new configurationResourceManagement($appRealm, $appName, $actorUsername, $userType);
-	$configurationSync->deleteInactiveVersion(
+	$configurationSync->deleteVersion(
 		isset($payload->path) ? $payload->path : "",
-		isset($payload->version) ? $payload->version : 0
+		isset($payload->version) ? $payload->version : 0,
+		isset($payload->isActive) ? $payload->isActive : false
 	);
 });
 $restApi->get("/admin/configuration/{app_name}/resource", function($request){

@@ -2691,19 +2691,22 @@ class LayerController {
 		}
 	}
 
-	// Search nested WMS capabilities for the named or unqualified layer.
+	// Prefer exact names, and only match across namespaces when the local name is unique.
 	findCapabilitiesLayer(layers, layerName) {
 		var unqualifiedName = layerName.substring(layerName.lastIndexOf(":") + 1);
-		var match = null;
-		$.each(layers || [], function(index, capLayer) {
-			if (capLayer.Name === layerName || capLayer.Name === unqualifiedName) {
-				match = capLayer;
-				return false;
-			}
-			match = app.plugins.LayerController.findCapabilitiesLayer(capLayer.Layer, layerName);
-			if (match) return false;
-		});
-		return match;
+		var exact = null;
+		var candidates = [];
+		var visit = function(items) {
+			(items || []).forEach(function(capLayer) {
+				if (capLayer.Name === layerName) exact = capLayer;
+				else if (capLayer.Name && capLayer.Name.substring(capLayer.Name.lastIndexOf(":") + 1) === unqualifiedName) {
+					candidates.push(capLayer);
+				}
+				visit(capLayer.Layer);
+			});
+		};
+		visit(layers);
+		return exact || (candidates.length === 1 ? candidates[0] : null);
 	}
 
 	// Find the cached capabilities entry for a single-layer WMS overlay.
@@ -2847,35 +2850,73 @@ class LayerController {
 				rememberState();
 			}
 		});
+		var controller = this;
 		var source = layer.getSource();
-		var styles = source && typeof source.getParams === "function" && typeof source.updateParams === "function"
-			? this.getOverlayLayerStyles(layer) : [];
-		var options;
-		var initialStyle;
-		if (!styles.length) {
-			$("<p></p>").text("No selectable styles are available for this layer.").appendTo(content);
-		} else {
-			$("<p></p>").addClass("small text-muted").text("Choose how this layer will be displayed on the map.").appendTo(content);
-			options = $("<div></div>").addClass("lc-overlay-style-options").attr({
+		var styleContent = $("<div></div>").appendTo(content);
+		var isWms = source instanceof ol.source.ImageWMS || source instanceof ol.source.TileWMS;
+		var sourceUrl = isWms ? (source instanceof ol.source.TileWMS ? (source.getUrls() || [])[0] : source.getUrl()) : null;
+		var layerName = isWms ? String(source.getParams().LAYERS || "") : "";
+		var renderStyles = function(styles) {
+			styleContent.empty();
+			if (!styles.length) {
+				$("<p></p>").text("No selectable styles are available for this layer.").appendTo(styleContent);
+				return;
+			}
+			var choices = styles.slice();
+			if (!choices.some(function(style) { return !style.Name; })) choices.unshift({ Name: "", Title: "Default" });
+			$("<p></p>").addClass("small text-muted").text("Choose how this layer will be displayed on the map.").appendTo(styleContent);
+			var options = $("<div></div>").addClass("lc-overlay-style-options").attr({
 				role: "radiogroup",
 				"aria-label": "Layer style"
-			}).appendTo(content);
-			var currentStyle = source.getParams().STYLES || "";
-			var sourceUrl = source instanceof ol.source.TileWMS ? (source.getUrls() || [])[0]
-				: typeof source.getUrl === "function" ? source.getUrl() : null;
-			this.renderStyleOptions(options, styles, "lc-overlay-style-" + layerId, currentStyle, sourceUrl);
-			initialStyle = options.find("input:checked").val();
-			// Selecting a style updates the map and any open legend immediately.
+			}).appendTo(styleContent);
+			controller.renderStyleOptions(options, choices, "lc-overlay-style-" + layerId, source.getParams().STYLES || "", sourceUrl);
 			options.on("change", "input", function() {
-				if (getLayerById(layerId) !== layer) {
+				if (getLayerById(layerId) !== layer || layer.getSource() !== source) {
 					bootbox.alert("The layer is no longer available.");
 					return;
 				}
-				if (this.value !== initialStyle) {
-					app.plugins.LayerController.setOverlayLayerStyle(layer, this.value);
-					initialStyle = this.value;
-				}
+				if (this.value !== (source.getParams().STYLES || "")) controller.setOverlayLayerStyle(layer, this.value);
 			});
+		};
+		var cachedLayer = isWms ? this.getOverlayCapabilitiesLayer(layer) : null;
+		if (!isWms || !layerName || layerName.indexOf(",") !== -1 || Array.isArray(layer.get("availableStyles")) || cachedLayer) {
+			renderStyles(isWms ? this.getOverlayLayerStyles(layer) : []);
+		} else {
+			styleContent.text("Loading available styles...");
+			var capabilitiesUrl;
+			try {
+				if (!sourceUrl) throw new Error("Missing WMS service URL");
+				capabilitiesUrl = this.getServiceUrl(new URL(sourceUrl, window.location.href).href);
+			} catch (error) {
+				logger("ERROR", "LayerController: Invalid WMS URL for style discovery - " + error.message);
+				styleContent.text("Unable to load layer styles: invalid WMS service URL.");
+			}
+			if (capabilitiesUrl) {
+				$.ajax({
+					url: capabilitiesUrl, type: "GET", dataType: "xml", timeout: 20000,
+					data: { SERVICE: "WMS", REQUEST: "GetCapabilities", VERSION: "1.3.0" },
+					xhrFields: { withCredentials: !!layer.get("withCredentials") }
+				}).done(function(xml) {
+					try {
+						var capabilities = new ol.format.WMSCapabilities().read(xml);
+						var rootLayer = capabilities && capabilities.Capability && capabilities.Capability.Layer;
+						if (!rootLayer) throw new Error("Missing WMS Capability.Layer");
+						var capLayer = controller.findCapabilitiesLayer([rootLayer], layerName);
+						if (!capLayer) throw new Error("Layer not found in WMS capabilities: " + layerName);
+						if (layer.getSource() !== source) return;
+						var styles = Array.isArray(capLayer.Style) ? capLayer.Style : [];
+						layer.set("availableStyles", styles);
+						renderStyles(styles);
+					} catch (error) {
+						logger("ERROR", "LayerController: Unable to discover WMS styles - " + error.message);
+						styleContent.text("Unable to load layer styles: " + error.message);
+					}
+				}).fail(function(jqXHR, textStatus) {
+					var message = controller.getServiceRequestError(jqXHR, textStatus);
+					logger("ERROR", "LayerController: Unable to discover WMS styles - " + message);
+					styleContent.text("Unable to load layer styles: " + message);
+				});
+			}
 		}
 		app.plugins.MultiFloatingWindow.open(windowId, "Layer Styling", content, 400, 300);
 	}
@@ -3043,7 +3084,9 @@ class LayerController {
 			// Check if the groupName is already present in the groups map
 			if (this.groups.has(groupName)) {
 				// Find the HTML div for the group
-				const groupDiv = app.plugins.LayerController.tabContent.find(`.lc-overlay-group:contains(${groupName})`);
+				const groupDiv = app.plugins.LayerController.tabContent.find(".lc-overlay-group").filter(function() {
+					return $(this).data("groupName") === groupName;
+				});
 				
 				// Append the clone to this the list corresponding to the above group
 				groupDiv.find("ul").prepend(clone);
@@ -3060,10 +3103,10 @@ class LayerController {
 					this.groups.add(groupName);
 				
 					// Create a div element for the group
-					const groupDiv = $("<div class='lc-overlay-group'></div>");
+					const groupDiv = $("<div class='lc-overlay-group'></div>").data("groupName", groupName);
 					
 					// Append a header to the group
-					groupDiv.append(`<h3 class='lc-overlay-group-header-text'>${groupName}</h3>`);
+					groupDiv.append($("<h3 class='lc-overlay-group-header-text'></h3>").text(groupName));
 					
 					// Append a body div to the group
 					const groupBody = $("<div class='lc-overlay-group-body'></div>");
@@ -3086,8 +3129,6 @@ class LayerController {
 						app.plugins.LayerController.tabContent.find("#lc-fs-overlay-content").prepend(groupDiv)
 					}
 					
-					app.plugins.LayerController.reorderOverlayLayers();
-	
 					// Initialize the dropdown accordions
 					$(".lc-overlay-group").accordion({
 						collapsible: true,
@@ -3101,6 +3142,8 @@ class LayerController {
 						},
 						heightStyle: "content",
 					});
+
+					app.plugins.LayerController.reorderOverlayLayers();
 	
 					// Make the overlay layers within each group sortable (so user can change stack order)
 					$(".lc-overlay-group-list").sortable({
@@ -3619,12 +3662,12 @@ class LayerController {
 				$(this).children("div").each(function() {
 					overlayIdList.push($(this).attr("layerid"));
 					let thisLayerid = $(this).attr("layerid");
+					// Read the destination group directly, independent of the control's internal markup.
+					let thisGroup = $(this).closest(".lc-overlay-group").data("groupName");
 					// Find that layer in the map and update its group
 					$.each(app.map.getLayers().getArray(), function (index, layer) {
 						if (ol.util.getUid(layer) == thisLayerid) {
-							let elementId = "#lc-ol-title-"+thisLayerid;			
-							let thisGroup = $(elementId).parent().parent().parent().parent().find(".ui-accordion-header").text().replace($(elementId).parent().parent().parent().parent().find(".ui-accordion-header").find(".counter").text(),'');
-							if (typeof layer.get('title') !== "undefined") {
+							if (typeof layer.get('title') !== "undefined" && typeof thisGroup === "string" && thisGroup.length > 0) {
 								layer.set('group', thisGroup);
 							}
 

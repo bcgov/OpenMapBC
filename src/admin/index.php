@@ -584,7 +584,7 @@ ob_start("sanitize_output");
 						<div id="resourceUploadDropzone" class="resource-explorer">
 							<div class="resource-drop-overlay" aria-hidden="true">
 								<div class="resource-drop-message">
-									<svg class="resource-icon resource-drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+									<span class="resource-icon resource-drop-icon oi oi-cloud-upload" aria-hidden="true"></span>
 									<strong>Drop files or folders to upload</strong>
 									<span>Files will be added to the open folder</span>
 								</div>

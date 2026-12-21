@@ -638,13 +638,14 @@ class configurationResourceManagement {
 	}
 
 	/**
-	 * Function: deleteInactiveVersion
+	 * Function: deleteVersion
 	 * @param (string) $path
 	 * @param (integer|string) $version
+	 * @param (boolean) $expectedActive
 	 * @return () nothing
-	 * Function to permanently delete a resource version only when it is inactive
+	 * Function to permanently delete an inactive or sole active resource version
 	 */
-	function deleteInactiveVersion($path, $version) {
+	function deleteVersion($path, $version, $expectedActive = false) {
 		if ($this->appName === "") exitWithError(400, "Invalid app name");
 		$path = $this->validateResourcePath($path);
 		if (!is_int($version) && !(is_string($version) && ctype_digit($version))) exitWithError(400, "Invalid version");
@@ -661,14 +662,22 @@ class configurationResourceManagement {
 		$record = sqlsrv_fetch_array($findResult, SQLSRV_FETCH_ASSOC);
 		sqlsrv_free_stmt($findResult);
 		if (!is_array($record) || !isset($record["RESOURCE_ID"])) exitWithError(404, "Version not found");
-		if ((int)$record["IS_ACTIVE"] === 1) exitWithError(409, "Active versions cannot be deleted");
-		$deleteSql = "DELETE FROM RESOURCE WHERE RESOURCE_ID = ? AND APP_REALM = ? AND CONFIG_NAME = ? AND PATH = ? AND VERSION = ? AND IS_ACTIVE = 0";
-		$deleteResult = $this->dbRW->query($deleteSql, array($record["RESOURCE_ID"], $this->appRealm, $this->appName, $path, $version), SQLSRV_CURSOR_FORWARD);
+		$isActive = (int)$record["IS_ACTIVE"] === 1;
+		if ($isActive !== $expectedActive) exitWithError(409, "Version status changed. Refresh the resource list and try again.");
+		if ($isActive) {
+			$countResult = $this->dbRW->query("SELECT COUNT(*) AS VERSION_COUNT FROM RESOURCE WHERE APP_REALM = ? AND CONFIG_NAME = ? AND PATH = ?", array($this->appRealm, $this->appName, $path));
+			$countRow = sqlsrv_fetch_array($countResult, SQLSRV_FETCH_ASSOC);
+			sqlsrv_free_stmt($countResult);
+			if (!is_array($countRow) || !isset($countRow["VERSION_COUNT"])) exitWithError(500, "Could not check resource versions");
+			if ((int)$countRow["VERSION_COUNT"] !== 1) exitWithError(409, "The active version can only be deleted when it is the only version");
+		}
+		$deleteSql = "DELETE FROM RESOURCE WHERE RESOURCE_ID = ? AND APP_REALM = ? AND CONFIG_NAME = ? AND PATH = ? AND VERSION = ? AND IS_ACTIVE = ?";
+		$deleteResult = $this->dbRW->query($deleteSql, array($record["RESOURCE_ID"], $this->appRealm, $this->appName, $path, $version, $isActive ? 1 : 0), SQLSRV_CURSOR_FORWARD);
 		$deletedRows = sqlsrv_rows_affected($deleteResult);
 		sqlsrv_free_stmt($deleteResult);
-		if ($deletedRows !== 1) exitWithError(409, "Version is no longer inactive");
+		if ($deletedRows !== 1) exitWithError(409, "Version changed. Refresh the resource list and try again.");
 		$this->commitWrite();
-		exitWithJson(array("message" => "Inactive version deleted", "path" => $path, "version" => $version, "success" => true));
+		exitWithJson(array("message" => "Resource version deleted", "path" => $path, "version" => $version, "success" => true));
 	}
 
 	/**

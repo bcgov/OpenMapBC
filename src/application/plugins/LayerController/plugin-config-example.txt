@@ -18,6 +18,8 @@
 	// so Export Image can encode it. The WMS server must allow that CORS mode.
 	// Click a layer name to toggle its inline style and metadata accordion; the row's Add button adds it.
 	// Layer Styling applies transparency and advertised WMS style changes immediately.
+	// Preconfigured single-layer WMS overlays discover styles from cached or on-demand capabilities;
+	// on-demand requests require browser access/CORS and use the layer's withCredentials setting.
 	// The layer actions menu includes Zoom to Layer, Layer Filter, and the existing refresh, metadata, and download actions.
 	// Zoom uses the layer extent, advertised WMS geographic extent, or currently loaded features.
 	// Layer Styling requires MultiFloatingWindow. View Attributes opens AttributeTableViewer for attributeViewer: true layers and enables hidden layers.

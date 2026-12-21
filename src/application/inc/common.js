@@ -3195,7 +3195,8 @@ function restoreState() {
 					if (typeof l.visible !== "undefined") layer.setVisible(l.visible);
 					if (typeof l.opacity !== "undefined") layer.setOpacity(l.opacity);
 					if (typeof l.zIndex !== "undefined") layer.setZIndex(l.zIndex);
-					if (( typeof layer.get("title") !== "undefined") && (typeof l.group !== "undefined")) {
+					// Ignore empty groups saved by older controllers so configured groups can recover.
+					if (typeof layer.get("title") !== "undefined" && typeof l.group === "string" && l.group.length > 0) {
 						 layer.set('group',l.group);
 					}
 
@@ -3238,9 +3239,6 @@ function restoreState() {
 								transition: 0
 							})
 						});
-						if (typeof l.group !== "undefined") {
-							newLayer.set('group',l.group);
-						}
 						break;
 					case "TileWMS":
 						var newLayer = new ol.layer.Tile({
@@ -3272,6 +3270,7 @@ function restoreState() {
 				}
 				
 				// Set additional layer properties
+				if (typeof l.group === "string" && l.group.length > 0) newLayer.set("group", l.group);
 				if (typeof l.opacity !== "undefined") newLayer.setOpacity(l.opacity);
 				
 				// Add field configurations if present
