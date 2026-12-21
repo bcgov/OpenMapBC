@@ -88,7 +88,7 @@ The deployment mounts the Secret outside the web root and Apache points
 
 ### Run the scripts
 
-From the repository root:
+From the repository root, run the following:
 
 ```bash
 # Build and deploy OpenMapBC.
@@ -96,18 +96,20 @@ bash scripts/manage-web.sh build+deploy
 
 ```
 
-### Manage configuration files
+### Manage configuration files (optional)
 
 The optional web based file browser manages the configuration PVC's contents. 
-Deploy the web application first to create the PVC. Create a
-separate Secret for the initial `admin` password:
+
+Create a Secret for the initial `admin` password by running the following command.  
+Replace `REPLACE_WITH_PASSWORD` with a strong password.
 
 ```bash
 oc create secret generic openmapbc-filebrowser-admin \
   --from-literal='password=REPLACE_WITH_PASSWORD'
 ```
 
-Replace `REPLACE_WITH_PASSWORD` with a strong password.
+From the repository root, run the following:
+
 ```bash
 # Deploy the file browser.
 bash scripts/manage-filebrowser.sh deploy
