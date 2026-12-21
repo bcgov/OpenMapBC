@@ -3,7 +3,9 @@
 OpenMapBC is a configurable web mapping platform built with OpenLayers, Apache,
 PHP, and Microsoft SQL Server.
 
-## OpenShift deployment
+## OpenShift Deployment Steps
+
+### Login and set the target OpenShift Project
 
 You need Bash, the OpenShift CLI (`oc`), access to an OpenShift project, and a
 configured SQL Server database. Log in and select the project before running
@@ -97,8 +99,6 @@ bash scripts/manage-web.sh build+deploy
 # Select and deploy a previous completed build.
 bash scripts/rollback-web.sh
 
-# Remove OpenMapBC deployment resources.
-bash scripts/manage-web.sh remove
 ```
 
 The deployment resources are named `openmapbc-web`. The deployment script
@@ -132,9 +132,6 @@ credentials can modify the configuration files.
 ```bash
 # Deploy the file browser.
 bash scripts/manage-filebrowser.sh deploy
-
-# Remove the file browser without deleting the PVC or Secret.
-bash scripts/manage-filebrowser.sh remove
 ```
 
 The configuration PVC must allow the OpenShift-assigned pod user to read and
@@ -155,6 +152,24 @@ does not restrict direct access from inside the cluster.
 - [Apache and PHP configuration](compose/web/configuration.md)
 - [Application configuration examples](src/application/app-config-examples.txt)
 - [Database schema and seed scripts](doc/database/)
+
+## OpenShift Removal Steps
+
+### Run the scripts
+
+From the repository root:
+
+```bash
+
+# Remove OpenMapBC deployment resources.
+bash scripts/manage-web.sh remove
+
+# Remove the file browser without deleting the PVC or Secret.
+bash scripts/manage-filebrowser.sh remove
+
+```
+
+Delete associated PVCs and secrets.
 
 ## License
 
