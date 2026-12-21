@@ -14,11 +14,10 @@ oc login <cluster-url>
 oc project <project-name>
 ```
 
-For the `fa3e80-dev` project on gold, allow OpenShift ingress traffic to all
-pods in the project:
+Allow OpenShift ingress traffic to all pods in the selected project:
 
 ```bash
-oc apply -n fa3e80-dev -f - <<'EOF'
+oc apply -f - <<'EOF'
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
